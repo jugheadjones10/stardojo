@@ -128,6 +128,7 @@ def parse_semi_formatted_text(text):
     current_value = []
     parsed_data = []
     in_code_flag = False
+    code_block_keys = {"program"}
 
     for line in lines:
 
@@ -165,7 +166,20 @@ def parse_semi_formatted_text(text):
                     current_value.append(line)
                     if line.strip().lower() == 'null':
                         in_code_flag = False
+            elif current_key in code_block_keys:
+                # Code sections (e.g. Program): indentation is structural, so keep
+                # fenced lines verbatim instead of stripping them.
+                if line.strip().startswith('```'):
+                    # Fence marker: toggle in/out of the code block, discard the line.
+                    in_code_flag = not in_code_flag
+                elif in_code_flag:
+                    # Inside the fence: preserve the line as-is (keep indentation).
+                    current_value.append(line)
+                else:
+                    # Stray text outside the fence (e.g. "None"): safe to strip.
+                    current_value.append(line.strip())
             else:
+                # Prose sections: indentation is noise, so strip every line.
                 in_code_flag = False
                 line = line.strip()
                 current_value.append(line)
@@ -184,7 +198,7 @@ def parse_semi_formatted_text(text):
         actions = actions.replace('```python', '').replace('```', '')
         actions = actions.split('\n')
 
-        actions = [action for action in actions if action]
+        actions = [action.strip() for action in actions if action.strip()]
 
         actions = [action.split('#')[0] if "#" in action else action for action in actions]
 
