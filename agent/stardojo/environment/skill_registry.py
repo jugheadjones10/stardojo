@@ -371,16 +371,37 @@ class SkillRegistry():
         try:
             positional = skill_params["other_params"]
             skill_params.pop("other_params")
-            if skill_name in self.skills:
-                # skill_function = self.skills[skill_name].skill_function
+            if skill_name not in self.skills:
+                raise ValueError(f"Function '{skill_name}' not found in the skill library.")
+
+            if hasattr(executer, skill_name):
                 skill_response = getattr(executer, skill_name)(*positional, **skill_params)
             else:
-                raise ValueError(f"Function '{skill_name}' not found in the skill library.")
+                namespace = self._build_execution_namespace(executer)
+                skill_response = namespace[skill_name](*positional, **skill_params)
         except Exception as e:
             logger.error(f"Error executing skill {skill_name}: {e}")
             raise e
 
         return skill_response
+
+
+    def _build_execution_namespace(self, executer) -> Dict[str, Any]:
+        namespace = {"__builtins__": __builtins__}
+
+        for attr_name in dir(executer):
+            if attr_name.startswith("_"):
+                continue
+
+            attr = getattr(executer, attr_name)
+            if callable(attr):
+                namespace[attr_name] = attr
+
+        for skill_name, skill in self.skills.items():
+            if skill_name not in namespace:
+                exec(skill.skill_code, namespace)
+
+        return namespace
 
 
     def execute_nop_skill(self):
