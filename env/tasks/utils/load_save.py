@@ -58,8 +58,7 @@ def load_save(proxy: InitTaskProxy, save_type: str, init_commands: list):
     source_path = os.path.join(SAVE_SOURCE, save_type)
     save_names = os.listdir(source_path)
     save_name = save_names[0] + "_Port_" + str(proxy.port)
-    proxy.load_game_record(save_name)
-    time.sleep(1)
+    proxy.load_game_record_until_world_ready(save_name)
 
     if init_commands is not None:
         for command in init_commands:

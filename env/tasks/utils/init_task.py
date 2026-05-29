@@ -1,5 +1,6 @@
 import socket
 import time
+import json
 
 
 class InitTaskProxy:
@@ -64,6 +65,40 @@ class InitTaskProxy:
                     break
                 print("Waiting for server to start listening...")
                 time.sleep(1)  
+    
+    def observe_v2(self, size: int = 3) -> str:
+        message = f"observe_v2%{size}"
+        return self._post_message(message)
+
+    def _is_world_ready_observation(self, raw_obs: str) -> tuple[bool, dict]:
+        try:
+            obs = json.loads(raw_obs)
+        except Exception as e:
+            return False, {"parse_error": repr(e), "raw_sample": (raw_obs or "")[:120]}
+        
+        return True, obs
+
+
+    def load_game_record_until_world_ready(
+            self,
+            record_name: str,
+            timeout: int = 90,
+            interval: float = 1.0,
+    ) -> None:
+        start_time = time.time()
+
+        while time.time() - start_time < timeout:
+            self.load_game_record(record_name)
+
+            raw_obs = self.observe_v2()
+            is_ready, _ = self._is_world_ready_observation(raw_obs)
+
+            if is_ready:
+                return
+
+            time.sleep(interval)
+
+        raise TimeoutError(f"Timed out waiting for Stardew world to load save record: {record_name}")
 
     def set_base_stamina(self, amount: int = 588) -> None:
         message = f"set_base_stamina%{amount}"
