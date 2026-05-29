@@ -91,7 +91,7 @@ class Config(metaclass=Singleton):
 
         # Default LLM parameters
         self.temperature = float(os.getenv("TEMPERATURE", self.temperature))
-        self.max_tokens = int(os.getenv("MAX_TOKENS", "1024"))
+        self.max_tokens = int(os.getenv("MAX_TOKENS", "4096"))
 
         # Memory parameters
         self.memory_backend = os.getenv("MEMORY_BACKEND", "local")

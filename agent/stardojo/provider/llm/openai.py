@@ -124,6 +124,15 @@ class OpenAIProvider(LLMProvider, EmbeddingProvider):
 
         return conf_dict
 
+    def _completion_max_tokens_kwargs(self, model: str, max_tokens: int) -> Dict[str, int]:
+        # GPT-5 and the o-series reasoning models reject the legacy `max_tokens`
+        # param and require `max_completion_tokens` instead; older models still
+        # expect `max_tokens`.
+        if model.startswith(("gpt-5", "o1", "o3", "o4")):
+            return {"max_completion_tokens": max_tokens}
+
+        return {"max_tokens": max_tokens}
+
     @property
     def _emb_invocation_params(self) -> Dict:
 
@@ -334,18 +343,12 @@ class OpenAIProvider(LLMProvider, EmbeddingProvider):
                 temperature=temperature,
                 seed=seed,
                 max_tokens=max_tokens,)
-            elif model.startswith("o3"):
-                response = self.client.chat.completions.create(model=model,
-                messages=messages,
-                temperature=temperature,
-                seed=seed,
-                max_completion_tokens=max_tokens,)
             else:
                 response = self.client.chat.completions.create(model=model,
                 messages=messages,
                 temperature=temperature,
                 seed=seed,
-                max_tokens=max_tokens,)
+                **self._completion_max_tokens_kwargs(model, max_tokens),)
 
             if response is None:
                 logger.error("Failed to get a response from OpenAI. Try again.")
@@ -424,7 +427,7 @@ class OpenAIProvider(LLMProvider, EmbeddingProvider):
                     messages=messages,
                     temperature=temperature,
                     seed=seed,
-                    max_tokens=max_tokens,
+                    **self._completion_max_tokens_kwargs(model, max_tokens),
                 )
 
             if response is None:
