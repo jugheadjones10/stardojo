@@ -2,6 +2,7 @@ import os.path
 
 from stardew_env import *
 from agent.stardojo.stardojo_react_agent import *
+from agent.stardojo.stardojo_stalley_agent import *
 from tasks.base import *
 import importlib.util
 import uuid
@@ -284,7 +285,8 @@ class StarDojoLLM(StarDojo):
             "exec_info": exec_info,
         }
 
-        self.agent.memory.update_info_history(res_params)
+        if hasattr(self.agent, "memory"):
+            self.agent.memory.update_info_history(res_params)
 
         
         info = {
@@ -334,12 +336,17 @@ def run_stardojo(
     else:
         config.max_turn_count = 200
 
-    react_agent = PipelineRunner(
+    # react_agent = PipelineRunner(
+    #     llm_provider_config_path=llm_config_path,
+    #     embed_provider_config_path=embed_config_path,
+    #     task_description=task.llm_description,
+    #     use_self_reflection=False,
+    #     use_task_inference=False
+    # )
+    react_agent = StalleyAgent(
         llm_provider_config_path=llm_config_path,
         embed_provider_config_path=embed_config_path,
         task_description=task.llm_description,
-        use_self_reflection=False,
-        use_task_inference=False
     )
     atexit.register(exit_cleanup, react_agent)
 
