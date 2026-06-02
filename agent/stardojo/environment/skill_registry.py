@@ -430,19 +430,26 @@ class SkillRegistry():
 
             return skill_code.replace(skill_name, replaced_name)
 
-        def check_param_description(skill) -> bool:
+        def check_docstring(skill) -> Tuple[bool, str]:
+            # A generated skill is exposed in the action set via get_from_skill_library,
+            # which needs a docstring (and a "- param: ..." line per parameter) to build
+            # the skill's description. Without one the skill is registered but renders as
+            # null in the action set, so reject it here and let the agent regenerate it.
             docstring = inspect.getdoc(skill)
-            if docstring:
-                params = inspect.signature(skill).parameters
-                if len(params) > 0:
-                    for param in params.values():
-                        if not re.search(rf"- {param.name}: (.+).", docstring):
-                            return False
-                    return True
-                else:
-                    return True
-            else:
-                return True
+            if not docstring:
+                return False, (
+                    "The skill is missing a docstring. Add a docstring with a short "
+                    "description and, for each parameter, a line of the form "
+                    "'- param_name: explanation.'"
+                )
+            for param in inspect.signature(skill).parameters.values():
+                if not re.search(rf"- {param.name}: (.+).", docstring):
+                    return False, (
+                        f"The docstring is missing a description for parameter "
+                        f"'{param.name}'. Add a line of the form "
+                        f"'- {param.name}: explanation.'"
+                    )
+            return True, ""
 
         def check_protection_conflict(skill):
             for word in self.skill_names_allow:
@@ -494,10 +501,10 @@ class SkillRegistry():
             logger.error(info)
             return False, info
 
-        if check_param_description(skill) == False:
-            info = "The format of parameter description is wrong."
-            logger.error(info)
-            return False, info
+        docstring_ok, docstring_info = check_docstring(skill)
+        if not docstring_ok:
+            logger.error(docstring_info)
+            return False, docstring_info
 
         skill_code_base64 = base64.b64encode(skill_code.encode('utf-8')).decode('utf-8')
         skill_ins = Skill(skill_name,

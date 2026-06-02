@@ -82,6 +82,9 @@ class Config(metaclass=Singleton):
         self.max_turn_count = 20
         self.checkpoint_interval = 1
 
+        # Rolling action/skill history length surfaced in the planner prompt
+        self.action_history_max_steps = 20
+
         self.temperature = self.DEFAULT_TEMPERATURE
         self.seed = self.DEFAULT_SEED
         self.fixed_seed = False

@@ -1,6 +1,6 @@
 import json
 import os
-
+from collections import deque
 from stardojo.provider.llm.llm_factory import LLMFactory
 from stardojo.environment.skill_registry_factory import SkillRegistryFactory
 from stardojo.environment.ui_control_factory import UIControlFactory
@@ -63,7 +63,12 @@ class StalleyAgent():
 
         self.checkpoint_path = os.path.join(config.work_dir, 'checkpoints')
         os.makedirs(self.checkpoint_path, exist_ok=True)
-                        
+
+        # Rolling per-step history fed back into the planner prompt. Bounded so the prompt
+        # can't grow without limit over a long run. Lives only for this run.
+        self.history_max_steps = config.action_history_max_steps
+        self.history = deque(maxlen=self.history_max_steps)
+
     def reconfigure_root_logger(self, port=None, task=None):
         logger._configure_root_logger(port=port, task=task)
         return logger
@@ -93,6 +98,35 @@ class StalleyAgent():
                                          screen_type=constants.GENERAL_GAME_INTERFACE)
         self.skill_library = self.gm.get_skill_information(skills, config.skill_library_with_code)
 
+    def _record_history(self, step_num, reasoning, created_skill, actions):
+        """Append a compact record of this step for use as prompt context next step.
+
+        We keep it small on purpose: the *actions* (skill calls) are the signal for spotting
+        repetition, `created_skill` flags when abstraction already happened, and `intent` is a
+        one-line gist of the reasoning so the model remembers *why* without re-reading a wall of
+        text."""
+        intent = (reasoning or "").strip().splitlines()
+        self.history.append({
+            "step_num": step_num,
+            "intent": (intent[0][:200] if intent else ""),
+            "actions": [a for a in (actions or []) if a],
+            "created_skill": created_skill,
+        })
+
+    def _action_history_payload(self):
+        """Return the rolling history as a list[dict] for the prompt. The assembler json.dumps's
+        it (so the viewer renders it as a JSON tree, like the action set); an empty list makes
+        the assembler drop the whole history paragraph."""
+        payload = []
+        for e in self.history:
+            entry = {"step_num": e["step_num"], "actions": e["actions"]}
+            if e["intent"]:
+                entry["intent"] = e["intent"]
+            if e["created_skill"]:
+                entry["created_skill"] = e["created_skill"]
+            payload.append(entry)
+        return payload
+
     def run_planning(self, obs, step_num, image_obs=True):
         if image_obs:
             processed_params = {
@@ -110,6 +144,7 @@ class StalleyAgent():
         template_params = {
             "task_description": self.task_description,
             "skill_library": self.skill_library,
+            "action_history": self._action_history_payload(),
             "exec_info": {
                 "errors": False,
                 "errors_info": ""
@@ -140,12 +175,14 @@ class StalleyAgent():
         # Convert the response to dict
         processed_response = parse_semi_formatted_text(response)
 
+        created_skill = None
         program = self._normalize_program(processed_response.get("program", ""))
         if program:
             register_success, register_info = self.gm.add_new_skill(skill_code=program)
             if not register_success:
                 logger.warn(f"Generated skill registration failed: {register_info}")
             else:
+                created_skill, _ = self.skill_registry.convert_code_to_skill_info(program)
                 self._refresh_skill_library()
 
         skill_steps = processed_response.get("actions", [])
@@ -162,5 +199,7 @@ class StalleyAgent():
         action_planning_reasoning = processed_response.get("reasoning", "")
         print(f"Actions:\n {actions}")
         print(f"Action Planning Reasoning:\n {action_planning_reasoning}")
+
+        self._record_history(step_num, action_planning_reasoning, created_skill, skill_steps)
 
         return skill_steps
