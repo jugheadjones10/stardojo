@@ -1,0 +1,5 @@
+{
+    "key_var": "OPENROUTER_API_KEY",
+    "comp_model": "minimax/minimax-m3",
+    "emb_model": "openai/text-embedding-3-small"
+}

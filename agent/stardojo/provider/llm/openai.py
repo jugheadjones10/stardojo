@@ -267,11 +267,17 @@ class OpenAIProvider(LLMProvider, EmbeddingProvider):
 
     def get_embedding_dim(self) -> int:
         """Get the embedding dimension."""
-        if self.embedding_model == "text-embedding-ada-002":
-            embedding_dim = 1536
-        else:
-            raise ValueError(f"Unknown embedding model: {self.embedding_model}")
-        return embedding_dim
+        # OpenRouter exposes the same OpenAI embedding models under an `openai/` prefix.
+        dims_by_model = {
+            "text-embedding-ada-002": 1536,
+            "text-embedding-3-small": 1536,
+            "openai/text-embedding-3-small": 1536,
+            "text-embedding-3-large": 3072,
+            "openai/text-embedding-3-large": 3072,
+        }
+        if self.embedding_model in dims_by_model:
+            return dims_by_model[self.embedding_model]
+        raise ValueError(f"Unknown embedding model: {self.embedding_model}")
 
 
     def create_completion(

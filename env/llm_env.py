@@ -311,8 +311,8 @@ def run_stardojo(
     task_id: int,
     checkpoint_interval: int = 5,
     env_config_path: str = "./conf/env_config_stardew.json",
-    llm_config_path: str = "./conf/openai_config.json",
-    embed_config_path: str = "./conf/openai_config.json"
+    llm_config_path: str = "./conf/openrouter_config.json",
+    embed_config_path: str = "./conf/openrouter_config.json"
 ):
 
     logging.basicConfig(
@@ -406,8 +406,8 @@ if __name__ == "__main__":
     parser.add_argument("--task_id", type=int, default=0, help="ID of the task to load")
     parser.add_argument("--checkpoint_interval", type=int, default=5, help="Interval of saving checkpoints")
     parser.add_argument("--env_config_path", type=str, default="./conf/env_config_stardew.json", help="Path to environment config")
-    parser.add_argument("--llm_config_path", type=str, default="./conf/openai_config.json", help="Path to LLM config")
-    parser.add_argument("--embed_config_path", type=str, default="./conf/openai_config.json", help="Path to embedding config")
+    parser.add_argument("--llm_config_path", type=str, default="./conf/openrouter_config.json", help="Path to LLM config")
+    parser.add_argument("--embed_config_path", type=str, default="./conf/openrouter_config.json", help="Path to embedding config")
 
     args = parser.parse_args()
 

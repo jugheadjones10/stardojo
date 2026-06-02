@@ -1,6 +1,7 @@
 from stardojo.provider.llm.openai import OpenAIProvider
 from stardojo.provider.llm.claude import ClaudeProvider
 from stardojo.provider.llm.gemini import GeminiProvider
+from stardojo.provider.llm.openrouter import OpenRouterProvider
 from stardojo.utils import Singleton
 
 
@@ -39,6 +40,11 @@ class LLMFactory(metaclass=Singleton):
             llm_provider.init_provider(llm_provider_config_path)
             # logger.warn(f"Claude do not support embedding, use OpenAI instead.")
             embed_provider = OpenAIProvider()
+            embed_provider.init_provider(embed_provider_config_path)
+        elif "openrouter" in key:
+            llm_provider = OpenRouterProvider()
+            llm_provider.init_provider(llm_provider_config_path)
+            embed_provider = OpenRouterProvider()
             embed_provider.init_provider(embed_provider_config_path)
 
         if not llm_provider or not embed_provider:
