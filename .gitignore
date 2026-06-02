@@ -219,3 +219,10 @@ env/logs/evaluations.npz
 env/logs/best_model.zip
 env/logs/best_model.zip
 env/logs/evaluations.npz
+
+# Cursor
+.cursor/
+
+# Local scratch artifacts
+Stardojo.pdf
+env/screen_shot_buffer/
