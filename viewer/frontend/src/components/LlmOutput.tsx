@@ -1,0 +1,53 @@
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import type { Step } from "@/lib/api"
+
+export function LlmOutput({ step }: { step: Step }) {
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-medium">Reasoning</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed">{step.reasoning}</p>
+        </CardContent>
+      </Card>
+
+      {step.program && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">
+              Program
+              {step.program.name && (
+                <code className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs font-normal">
+                  {step.program.name}
+                </code>
+              )}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <pre className="overflow-auto rounded-md bg-muted p-3 text-xs leading-relaxed">
+              <code>{step.program.code}</code>
+            </pre>
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-medium">Actions</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ol className="space-y-1 text-sm">
+            {step.actions.map((a) => (
+              <li key={a.index} className="flex gap-2">
+                <span className="text-muted-foreground tabular-nums">{a.index + 1}.</span>
+                <code className="break-all">{a.text}</code>
+              </li>
+            ))}
+          </ol>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

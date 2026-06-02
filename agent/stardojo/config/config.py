@@ -107,7 +107,7 @@ class Config(metaclass=Singleton):
 
         # Video
         self.video_fps = 8
-        self.duplicate_frames = 4
+        self.duplicate_frames = 1
         self.frames_per_slice = 1000
 
         # Self-reflection image count
@@ -180,6 +180,7 @@ class Config(metaclass=Singleton):
         self._set_dirs()
 
         self.env_window = None  # Default value init for window handle
+        self.env_window_id = None  # Native window id for window-targeted capture (macOS/Win)
 
 
     def load_env_config(self, env_config_path):
@@ -290,6 +291,7 @@ class Config(metaclass=Singleton):
         self.work_dir_base = './runs'
         if log_dir_name is not None:
             self.work_dir_base = os.path.join(self.work_dir_base, log_dir_name)
+        self._set_dirs()
 
     def _set_dirs(self) -> None:
         """Setup directories needed for one system run."""
@@ -309,6 +311,66 @@ class Config(metaclass=Singleton):
             ide_window = stardojo.gameio.gui_utils.get_active_window()
             self.ide_name = ide_window.title
 
+
+    def _pick_largest_capture_window(self, windows, min_size: int = 200):
+        """Pick the main game surface from OS window records.
+
+        macOS returns many CGWindow entries per app (title bars, overlays, duplicates).
+        Drop zero/tiny rects and take the largest by area.
+        """
+        candidates = [
+            w for w in windows
+            if w.width >= min_size and w.height >= min_size
+        ]
+        if not candidates:
+            return None
+        return max(candidates, key=lambda w: w.width * w.height)
+
+    def _window_id(self, w):
+        """Platform-native window id for the picked window (macOS CGWindowNumber / Win HWND)."""
+        try:
+            import platform
+            if platform.system() == "Darwin":
+                return int(w.window.get("kCGWindowNumber"))
+            return int(getattr(w.window, "_hWnd"))
+        except Exception:
+            return None
+
+    def set_capture_region(self, timeout: float = 10.0, poll_interval: float = 0.5):
+        """Resolve env_region for screen recording: the Stardew window if found, else the
+        full primary monitor.
+
+        Polls until a usable game window appears (e.g. after the game process launches) or
+        ``timeout`` seconds elapse. This is a lightweight cousin of _set_env_window_info().
+        """
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                windows = stardojo.gameio.gui_utils.get_named_windows_fallback(
+                    self.env_name, self.win_name_pattern
+                )
+                w = self._pick_largest_capture_window(windows)
+                if w is not None:
+                    self.env_region = (w.left, w.top, w.width, w.height)
+                    self.env_window_id = self._window_id(w)
+                    return
+            except Exception as e:
+                self._config_warn(f"Window lookup failed ({e}); using full monitor.")
+                break
+            time.sleep(poll_interval)
+
+        if time.time() >= deadline:
+            self._config_warn(
+                f"No '{self.env_name}' window found within {timeout}s; using full monitor."
+            )
+
+        # Fall back to the whole primary monitor. Imported lazily so a bare `import Config`
+        # does not pull in mss everywhere Config is used.
+        import mss
+
+        with mss.mss() as sct:
+            mon = sct.monitors[1]
+            self.env_region = (mon["left"], mon["top"], mon["width"], mon["height"])
 
     def _set_env_window_info(self):
 

@@ -156,6 +156,7 @@ class GameManager:
         skill_params = '-'
         skill_response = None
 
+        timings = []
         try:
             for skill in actions:
 
@@ -178,6 +179,7 @@ class GameManager:
                         config.ocr_different_previous_text = False
                         config.enable_ocr = False
 
+                _t0 = time.time()
                 skill_response = self.skill_registry.execute_skill(skill_name=skill_name, skill_params=skill_params, executer = executer)
 
                 if config.is_game is False:
@@ -188,12 +190,15 @@ class GameManager:
 
                 self.post_action_wait()
                 logger.write(f"Finished executing skill: {skill} and wait.")
+                timings.append({"skill_name": skill_name, "exec_start": _t0, "exec_end": time.time()})
 
         except Exception as e:
             msg = f'Error executing skill {skill_name} with params {skill_params} (from actions: {actions}):\n{e}'
             logger.error(msg)
             exec_info[constants.ERRORS] = True
             exec_info[constants.ERRORS_INFO] = msg
+
+        exec_info["action_timings"] = timings
 
         # @TODO re-add hold timeout check call
 

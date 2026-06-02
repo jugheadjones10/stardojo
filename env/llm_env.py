@@ -1,8 +1,11 @@
 import os.path
+import json
+import datetime
 
 from stardew_env import *
 from agent.stardojo.stardojo_react_agent import *
 from agent.stardojo.stardojo_stalley_agent import *
+from stardojo.provider.video.video_recorder import VideoRecordProvider
 from tasks.base import *
 import importlib.util
 import uuid
@@ -73,6 +76,7 @@ class StarDojoLLM(StarDojo):
             image_obs: bool = False,
             needs_pausing: bool = True,
             output_video: bool = False,
+            recorder: VideoRecordProvider = None,
     ) -> None:
         super().__init__(port, save_index, new_game, is_RL, image_save_path, output_video=output_video)
         self.agent = agent
@@ -83,6 +87,7 @@ class StarDojoLLM(StarDojo):
         self.image_obs = image_obs
         self.step_num = 0
         self.task_proxy = InitTaskProxy(port)
+        self.recorder = recorder
         if task is not None:
             self.action_proxy.wait_for_server()
             task.init_task(self.task_proxy)
@@ -258,6 +263,22 @@ class StarDojoLLM(StarDojo):
         obs['action'] = self.last_action
         return self._process_obs(obs)
 
+    def _append_step_record(self, step_num, clip_file, start_frame_id, end_frame_id, exec_start, exec_end, action_timings=None):
+        record = {
+            "step_num": step_num,
+            "clip_file": clip_file,
+            "start_frame_id": start_frame_id,
+            "end_frame_id": end_frame_id,
+            "step_exec_start": exec_start,  # wall-clock epoch; used later for per-action seeks
+            "step_exec_end": exec_end,
+            "fps": self.recorder.fps if self.recorder is not None else None,
+            "action_timings": action_timings or [],   # per-action [{skill_name, exec_start, exec_end}]
+        }
+        path = os.path.join(config.work_dir, "steps.jsonl")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record) + "\n")
+            f.flush()  # flush per line so the file is complete/readable even if a run is interrupted
+
     def step(self, autoAction=None):
         obs = self._get_processed_obs()
         if self.needs_pausing:
@@ -275,7 +296,29 @@ class StarDojoLLM(StarDojo):
             logging.log(logging.INFO, f"Finished planning, the game is resumed.")
             self.action_proxy.resume_game()
         action = skill_steps
+
+        # ----- record ONLY during action execution -----
+        step_num = self.step_num
+        start_frame_id = None
+        clip_file = None
+        if self.recorder is not None:
+            self.recorder.resume_capture()
+            start_frame_id = self.recorder.get_current_frame_id()
+        step_exec_start = time.time()
+
         exec_info = self.agent.gm.execute_actions(action, self.skill_executer)
+
+        step_exec_end = time.time()
+        if self.recorder is not None:
+            end_frame_id = self.recorder.get_current_frame_id()
+            self.recorder.pause_capture()
+            if start_frame_id is not None and end_frame_id > start_frame_id:
+                clip_path = self.recorder.get_video(start_frame_id, end_frame_id)
+                clip_file = os.path.basename(clip_path)
+            self.recorder.clear_frame_buffer()
+            self._append_step_record(step_num, clip_file, start_frame_id, end_frame_id,
+                                     step_exec_start, step_exec_end, exec_info.get("action_timings", None))
+        # ------------------------------------------------
 
         self.last_action = action[0]
 
@@ -299,6 +342,19 @@ class StarDojoLLM(StarDojo):
         
         return self.obs, 0, self.task.evaluate(self.obs, self.task_proxy)['completed'], False, info
         # return self.obs, 0, False, False, info
+
+
+def write_run_status(status, **fields):
+    """Overwrite runs/<run_id>/status.json with the run's current state.
+
+    Single current-state doc (not append-only): we write "running" at start and a terminal
+    state on exit. Best-effort - status I/O must never crash or mask a run's real outcome.
+    """
+    record = {"status": status, **fields}
+    path = os.path.join(config.work_dir, "status.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(record, f, ensure_ascii=False)
+        f.flush()
 
 
 def run_stardojo(
@@ -328,7 +384,12 @@ def run_stardojo(
     config.load_env_config(env_config_path)
 
     task = load_task.load_task(task_name, task_id)
-    
+
+    # Give this run its own directory: agent/runs/<timestamp>_<task_name>_<task_description>/
+    run_id = datetime.datetime.now().strftime("%Y%m%d_%H%M%S") + f"_{task_name}_{task.llm_description}"
+    config.set_work_dir_base(run_id)
+    logging.info(f"Run output directory: {config.work_dir}")
+
     if task.difficulty == "easy":
         config.max_turn_count = 30
     elif task.difficulty == "medium":
@@ -362,12 +423,30 @@ def run_stardojo(
         output_video=output_video
     )
 
+    # Game must be running before we resolve the capture window. VideoRecordProvider
+    # copies config.env_region at construction time, so set the region first.
+    config.set_capture_region()
+    logging.info(f"Capture region: {config.env_region}")
+
+    recorder = VideoRecordProvider()
+    recorder.start_capture()
+    stardojo_env.recorder = recorder
+
+    # Run-status metadata, reused for the terminal write in the finally below.
+    run_meta = {
+        "task": task.llm_description,
+        "started_at": time.time(),
+        "pid": os.getpid(),
+    }
+    write_run_status("running", **run_meta)
+
     time.sleep(1)
 
+    final_status = "error"  # overwritten below; stays "error" only if we never classify
     terminated = truncated = False
     step = 0
-    while not terminated and not truncated:
-        try:
+    try:
+        while not terminated and not truncated:
             logging.info(f"Running Task: {task.llm_description}, Step {step}")
             obs, reward, terminated, truncated, info = stardojo_env.step()
             step += 1
@@ -385,14 +464,19 @@ def run_stardojo(
                 print('Task completed, exiting.')
                 break
 
-        except KeyboardInterrupt:
-            print('Interrupted by user.')
-            react_agent.pipeline_shutdown()
-            stardojo_env.exit()
-            break
-
-    react_agent.pipeline_shutdown()
-    stardojo_env.exit()
+        final_status = "completed" if terminated else "truncated"
+    except KeyboardInterrupt:
+        print('Interrupted by user.')
+        final_status = "interrupted"
+    except Exception as e:
+        logging.exception("Run failed")
+        final_status = "error"
+        run_meta["error"] = str(e)
+    finally:
+        recorder.finish_capture()
+        react_agent.pipeline_shutdown()
+        stardojo_env.exit()
+        write_run_status(final_status, **run_meta, ended_at=time.time())
 
 
 if __name__ == "__main__":

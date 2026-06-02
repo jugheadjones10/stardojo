@@ -1,5 +1,7 @@
 import json
+import time
 import os
+import shutil
 from collections import deque
 from stardojo.provider.llm.llm_factory import LLMFactory
 from stardojo.environment.skill_registry_factory import SkillRegistryFactory
@@ -127,6 +129,85 @@ class StalleyAgent():
             payload.append(entry)
         return payload
 
+    def _log_usage(self, step_num, info):
+        """Append one token/cost record per step to runs/<run_id>/usage.jsonl.
+
+        Best-effort: usage logging must never crash a run, so failures are swallowed.
+        """
+        info = info or {}
+        record = {
+            "step_num": step_num,
+            "ts": time.time(),
+            "model": info.get("model") or getattr(self.llm_provider, "llm_model", None),
+            "prompt_tokens": info.get("prompt_tokens"),
+            "completion_tokens": info.get("completion_tokens"),
+            "total_tokens": info.get("total_tokens"),
+            "cost": info.get("cost"),  # native cost if the provider gave one, else None
+            "system_fingerprint": info.get("system_fingerprint"),
+        }
+        try:
+            path = os.path.join(config.work_dir, "usage.jsonl")
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(record, ensure_ascii=False) + "\n")
+                f.flush()
+        except Exception as e:
+            logger.warn(f"usage logging failed for step {step_num}: {e}")
+
+    def _log_planning(self, step_num, obs, messages, raw_response, reasoning, program, actions):
+        images = self._persist_step_images(step_num, obs.get("image_paths", []))
+        record = {
+            "step_num": step_num,
+            "ts": time.time(),
+            "image_paths": images,
+            "messages": self._strip_message_images(messages),
+            "raw_response": raw_response,
+            "reasoning": reasoning,
+            "program": program or None,
+            "actions": actions,
+        }
+        try:
+            path = os.path.join(config.work_dir, "planning.jsonl")
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(record, ensure_ascii=False) + "\n")
+                f.flush()
+        except Exception as e:
+            logger.warn(f"planning logging failed for step {step_num}: {e}")
+
+    def _persist_step_images(self, step_num, image_paths):
+        """Copy a step's screenshots into runs/<run_id>/images/ so they survive the shared
+        buffer's pruning/overwrite. Returns run-relative paths to log."""
+        out_dir = os.path.join(config.work_dir, "images")
+        os.makedirs(out_dir, exist_ok=True)
+        persisted = []
+        for i, src in enumerate(list(image_paths or [])):
+            if not src or not os.path.exists(src):
+                continue
+            name = f"step{step_num:06d}_{i}.jpeg"
+            try:
+                shutil.copy2(src, os.path.join(out_dir, name))
+                persisted.append(f"images/{name}")     # run-relative; backend serves these
+            except Exception as e:
+                logger.warn(f"image persist failed ({src}): {e}")
+        return persisted
+
+    @staticmethod
+    def _strip_message_images(messages):
+        """Return a copy of the messages with inline base64 image parts removed. The screenshots
+        live in the record's top-level `image_paths`; here we only keep the prompt text, so
+        planning.jsonl stays small and free of base64."""
+        out = []
+        for msg in messages:
+            content = msg.get("content")
+            if not isinstance(content, list):
+                out.append(msg)
+                continue
+            new_content = [
+                part for part in content
+                if not (isinstance(part, dict) and part.get("type") == "image_url")
+            ]
+            out.append({**msg, "content": new_content})
+        return out
+
     def run_planning(self, obs, step_num, image_obs=True):
         if image_obs:
             processed_params = {
@@ -166,6 +247,8 @@ class StalleyAgent():
         # Call the LLM provider for decision making
         response, info = self.llm_provider.create_completion(message_prompts)
 
+        self._log_usage(step_num, info)
+
         logger.debug(f'{logger.DOWNSTREAM_MASK}{response}\n')
 
         if response is None or len(response) == 0:
@@ -201,5 +284,7 @@ class StalleyAgent():
         print(f"Action Planning Reasoning:\n {action_planning_reasoning}")
 
         self._record_history(step_num, action_planning_reasoning, created_skill, skill_steps)
+        self._log_planning(step_num, obs, message_prompts, response,
+                           action_planning_reasoning, program, skill_steps)
 
         return skill_steps
