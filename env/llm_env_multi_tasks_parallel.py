@@ -592,7 +592,6 @@ class StarDojoLLM(StarDojo):
 
                 self.agent.memory.update_info_history(res_params)
 
-                # assert self.observation_space.contains(self.obs)
                 info = {
                     "records": exec_info
                 }

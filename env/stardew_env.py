@@ -10,7 +10,6 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from utils import utils
 
 sys.path.append(os.path.dirname((os.path.abspath(__file__))))
-import observation
 import actions
 from env.utils.utils import *
 import subprocess
@@ -187,7 +186,6 @@ class StarDojo(gym.Env):
 
         self.save_index = save_index
         self.action_space = gym.spaces.MultiDiscrete([2, 2, 8, 150, 36, 5, 1, 200, 200, 1000])
-        self.observation_space = observation.get_observation_space()
         self.action_proxy =  actions.ActionProxy(self.port)
         self.is_RL = is_RL
         self.image_save_path = image_save_path
@@ -246,9 +244,6 @@ class StarDojo(gym.Env):
         # format player position
         obs_json['Player']['Position'] = [obs_json['Player']['Position']['X'], obs_json['Player']['Position']['Y']]
 
-        # fill the format of observation
-        observation.fill_observation_space(obs_json, self.observation_space)
-
         # preprocess the observation json
         obs_json_processed = self.obs_preprocess(obs_json, 3, 3)
 
@@ -262,7 +257,6 @@ class StarDojo(gym.Env):
         # update state
         obs_raw = self.action_proxy.observe()
         obs_json = json.loads(obs_raw)
-        observation.fill_observation_space(obs_json, self.observation_space)
         return obs_json
 
     def obs_preprocess(self, obs: dict, obs_size_x = 3, obs_size_y = 3) -> dict:
@@ -389,7 +383,6 @@ class StarDojo(gym.Env):
 
         records = actions.convert_discrete_into_commands(action, self.action_proxy, self.is_RL)
         self.obs = self._get_obs()
-        # assert self.observation_space.contains(self.obs)
         info = {
             "records": records
         }
