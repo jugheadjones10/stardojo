@@ -150,7 +150,7 @@ class StarDojo(gym.Env):
             is_RL: bool = False,
             image_save_path : str = None,
             saved_game_file_name: str = None,
-            observe_size: int = 3,
+            surroundings_size: int = 3,
             output_video: bool = False,
             max_image_storage: int = 2
         ) -> None:
@@ -193,7 +193,11 @@ class StarDojo(gym.Env):
         self.image_save_path = image_save_path
         self.obs = {}
         self.saved_game_file_name = saved_game_file_name
-        self.observe_size = observe_size
+        # Half-width of the structured tile observation ("surroundings") window passed
+        # to ActionProxy.observe / the mod's GetSurroundings:
+        #   N >= 0 -> (2N+1)x(2N+1) patch centered on the player (3 -> 7x7, the default)
+        #   N == -1 -> every tile in the current camera viewport
+        self.surroundings_size = surroundings_size
         
         self.image_paths = deque(maxlen=max_image_storage)
         self.step_count = 0
@@ -229,7 +233,7 @@ class StarDojo(gym.Env):
     def _get_obs(self, is_rl = False) -> dict:
         # update state
         before = time.time()
-        obs_json = self.action_proxy.observe()
+        obs_json = self.action_proxy.observe(self.surroundings_size)
         after = time.time()
         obs_json = json.loads(obs_json)
         # decode RGBA map of screenshot

@@ -77,8 +77,10 @@ class StarDojoLLM(StarDojo):
             needs_pausing: bool = True,
             output_video: bool = False,
             recorder: VideoRecordProvider = None,
+            surroundings_size: int = 3,
     ) -> None:
-        super().__init__(port, save_index, new_game, is_RL, image_save_path, output_video=output_video)
+        super().__init__(port, save_index, new_game, is_RL, image_save_path, output_video=output_video,
+                         surroundings_size=surroundings_size)
         self.agent = agent
         self.task = task
         self.needs_pausing = needs_pausing
@@ -368,7 +370,8 @@ def run_stardojo(
     checkpoint_interval: int = 5,
     env_config_path: str = "./conf/env_config_stardew.json",
     llm_config_path: str = "./conf/openrouter_config.json",
-    embed_config_path: str = "./conf/openrouter_config.json"
+    embed_config_path: str = "./conf/openrouter_config.json",
+    surroundings_size: int = 3
 ):
 
     logging.basicConfig(
@@ -420,7 +423,8 @@ def run_stardojo(
         needs_pausing=True,
         image_obs=True,
         task=task,
-        output_video=output_video
+        output_video=output_video,
+        surroundings_size=surroundings_size
     )
 
     # Game must be running before we resolve the capture window. VideoRecordProvider
@@ -492,6 +496,7 @@ if __name__ == "__main__":
     parser.add_argument("--env_config_path", type=str, default="./conf/env_config_stardew.json", help="Path to environment config")
     parser.add_argument("--llm_config_path", type=str, default="./conf/openrouter_config.json", help="Path to LLM config")
     parser.add_argument("--embed_config_path", type=str, default="./conf/openrouter_config.json", help="Path to embedding config")
+    parser.add_argument("--surroundings_size", type=int, default=3, help="Tile observation window half-width: N>=0 -> (2N+1)^2 patch, -1 -> full camera viewport")
 
     args = parser.parse_args()
 
@@ -506,5 +511,6 @@ if __name__ == "__main__":
         checkpoint_interval=args.checkpoint_interval,
         env_config_path=args.env_config_path,
         llm_config_path=args.llm_config_path,
-        embed_config_path=args.embed_config_path
+        embed_config_path=args.embed_config_path,
+        surroundings_size=args.surroundings_size
     )

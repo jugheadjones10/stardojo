@@ -317,8 +317,8 @@ class ActionProxy:
         message = f"attach%{slot_index}"
         self._post_message(message)
 
-    def observe(self) -> str:
-        message = "observe_v2%3"
+    def observe(self, surroundings_size: int = 3) -> str:
+        message = f"observe_v2%{surroundings_size}"
         ret_str = self._post_message(message)
         return ret_str
 
