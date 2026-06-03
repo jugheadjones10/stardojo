@@ -187,6 +187,9 @@ runs/
 /res/tool/subfinder/
 test*/
 test*
+# Recovered mod source (the testUtils.TestUtils helper); the test* rule above would
+# otherwise silently swallow it, which is how it went missing from the repo before.
+!/StardojoMod/TestUtils.cs
 /tmp
 /papers
 
