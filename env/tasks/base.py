@@ -4,6 +4,10 @@ import env.tasks.utils.load_save as load_save
 
 
 class TaskBase(ABC):
+    # Canonical task type, overridden by each concrete subclass. Used to select
+    # the prompt-facing observation whitelist (see env/obs_profiles.py).
+    task_type: str = None
+
     def __init__(self, llm_description: str, object: str, quantity: int, tool: str, save: str, init_commands: list,
                  evaluator: str, difficulty: str):
         self.current_quantity = 0

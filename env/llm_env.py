@@ -14,6 +14,7 @@ import logging
 from env.tasks.base import *
 from env.tasks.utils import load_task
 from env.tasks.utils.init_task import InitTaskProxy
+from env.obs_profiles import filter_obs_for_task
 import argparse
 
 from typing import Any
@@ -83,6 +84,8 @@ class StarDojoLLM(StarDojo):
                          surroundings_size=surroundings_size)
         self.agent = agent
         self.task = task
+        # Canonical task type used to pick the prompt-facing observation whitelist.
+        self.task_type = task.task_type if task is not None else None
         self.needs_pausing = needs_pausing
         self.skill_executer = SkillExecutor(actionproxy=self.action_proxy)
         self.last_action = None
@@ -204,6 +207,9 @@ class StarDojoLLM(StarDojo):
         return obs
 
     def _process_index(self, obs :dict):
+        # Flatten inventory dicts into slot-indexed strings, e.g.
+        #   [{"name": "Axe", "quantity": 1}, {"name": "Parsnip", "quantity": 5}, {"name": None, "quantity": None}]
+        # -> ["slot_index 0: Axe (quantity: 1)", "slot_index 1: Parsnip (quantity: 5)", "slot_index 2: No item"]
         inventory = obs['inventory']
         new_inventory = []
         for i, item in enumerate(inventory):
@@ -263,7 +269,8 @@ class StarDojoLLM(StarDojo):
     def _get_processed_obs(self):
         obs = super()._get_obs()
         obs['action'] = self.last_action
-        return self._process_obs(obs)
+        obs = self._process_obs(obs)
+        return filter_obs_for_task(obs, self.task_type, config.obs_filtering_enabled)
 
     def _append_step_record(self, step_num, clip_file, start_frame_id, end_frame_id, exec_start, exec_end, action_timings=None):
         record = {
@@ -371,7 +378,8 @@ def run_stardojo(
     env_config_path: str = "./conf/env_config_stardew.json",
     llm_config_path: str = "./conf/openrouter_config.json",
     embed_config_path: str = "./conf/openrouter_config.json",
-    surroundings_size: int = 3
+    surroundings_size: int = 3,
+    obs_filtering: bool = False
 ):
 
     logging.basicConfig(
@@ -383,6 +391,7 @@ def run_stardojo(
     )
 
     config.checkpoint_interval = checkpoint_interval
+    config.obs_filtering_enabled = obs_filtering
 
     config.load_env_config(env_config_path)
 
@@ -497,6 +506,7 @@ if __name__ == "__main__":
     parser.add_argument("--llm_config_path", type=str, default="./conf/openrouter_config.json", help="Path to LLM config")
     parser.add_argument("--embed_config_path", type=str, default="./conf/openrouter_config.json", help="Path to embedding config")
     parser.add_argument("--surroundings_size", type=int, default=3, help="Tile observation window half-width: N>=0 -> (2N+1)^2 patch, -1 -> full camera viewport")
+    parser.add_argument("--obs_filtering", action="store_true", help="Trim prompt observation to the task type's whitelist")
 
     args = parser.parse_args()
 
@@ -512,5 +522,6 @@ if __name__ == "__main__":
         env_config_path=args.env_config_path,
         llm_config_path=args.llm_config_path,
         embed_config_path=args.embed_config_path,
-        surroundings_size=args.surroundings_size
+        surroundings_size=args.surroundings_size,
+        obs_filtering=args.obs_filtering
     )

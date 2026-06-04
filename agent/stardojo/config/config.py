@@ -82,6 +82,11 @@ class Config(metaclass=Singleton):
         self.max_turn_count = 20
         self.checkpoint_interval = 1
 
+        # Trim the prompt-facing observation to a per-task-type whitelist.
+        # Default OFF until validated; acts as a kill switch. See
+        # docs/task-observation-filtering-plan.md.
+        self.obs_filtering_enabled = False
+
         # Rolling action/skill history length surfaced in the planner prompt
         self.action_history_max_steps = 20
 

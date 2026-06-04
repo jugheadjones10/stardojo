@@ -3,6 +3,8 @@ from env.tasks.utils.obs_check import *
 
 
 class Crafting(TaskBase):
+    task_type = "crafting"
+
     def evaluate(self, obs, proxy) -> dict:
         if self.evaluator == "craft":
             self.check_list = [self.object]

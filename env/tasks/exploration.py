@@ -3,6 +3,8 @@ from env.tasks.utils.obs_check import *
 
 
 class Exploration(TaskBase):
+    task_type = "exploration"
+
     def evaluate(self, obs, proxy) -> dict:
         if self.last_obs is None:
             self.last_obs = obs
