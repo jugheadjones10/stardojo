@@ -203,35 +203,61 @@ class ActionProxy:
                 print("Waiting for server to start listening...")
                 time.sleep(1)  
 
-    def move(self, x: int, y: int) -> bool:
+    def _parse_move_response(self, raw: str | None) -> tuple[bool, str | None]:
+        """Parse a move response from the mod into (success, reason_or_none).
+
+        The mod (ActionsAPI.move_relative) emits exactly two shapes:
+          - "true"                    -> success, returned as (True, None)
+          - "false%<reason[:blocker]>" -> failure, returned as (False, reason)
+        where <reason> is always a non-empty code (e.g. "unreachable",
+        "target_impassable:Stone", "npc_blocked").
+
+        A None raw means the socket produced no response (mod down / timeout),
+        returned as (False, "no_response"). Any other shape is unexpected and
+        raises ValueError so malformed responses surface instead of being
+        silently swallowed.
+        """
+        if raw is None:
+            return False, "no_response"
+        text = raw.strip()
+        if text == "true":
+            return True, None
+        head, sep, reason = text.partition("%")
+        reason = reason.strip()
+        if head == "false" and sep and reason:
+            return False, reason
+        raise ValueError(f"Unexpected move response from mod: {raw!r}")
+
+    def move(self, x: int, y: int) -> tuple[bool, str | None]:
+        """Move to the relative offset (x, y). Returns (success, reason_or_none).
+
+        On success returns (True, None). On failure returns (False, reason), where
+        reason is the code reported by the mod for the *originally requested* tile
+        (e.g. "target_impassable:Stone", "unreachable", "npc_blocked").
+        """
         message = f"move_relative%{x}%{y}"
-        success = self._post_message(message)
-        if success is None:
-            print(f"move%{x}%{y} return value is None")
-            return False
-        success = (success.lower() == "true")
-        if not success:
-            retries = 5
-            for r in range(retries):
-                print(f"Retrying moving to adjacent tile retries:[{r}]")
-                if r == 0:
-                    message = f"move_relative%{x}%{y+1}"
-                elif r == 1:
-                    message = f"move_relative%{x-1}%{y}"
-                elif r == 2:
-                    message = f"move_relative%{x}%{y-1}"
-                elif r == 3:
-                    message = f"move_relative%{x+1}%{y}"
-                else:
-                    message = f"move_relative%{x}%{y+2}"
-                success = self._post_message(message)
-                if success is None:
-                    print(f"{message} return value is None")
-                    return False
-                success = (success.lower() == "true")
-                if success:
-                    break
-        return success
+        ok, original_reason = self._parse_move_response(self._post_message(message))
+        if ok:
+            return True, None
+        # Comment out retry logic for now. Because we return the reason, the LLM should
+        # technically create this kind of retry logic on its own in its skill library programs.
+        # retries = 5
+        # for r in range(retries):
+        #     print(f"Retrying moving to adjacent tile retries:[{r}]")
+        #     if r == 0:
+        #         message = f"move_relative%{x}%{y+1}"
+        #     elif r == 1:
+        #         message = f"move_relative%{x-1}%{y}"
+        #     elif r == 2:
+        #         message = f"move_relative%{x}%{y-1}"
+        #     elif r == 3:
+        #         message = f"move_relative%{x+1}%{y}"
+        #     else:
+        #         message = f"move_relative%{x}%{y+2}"
+        #     ok, _ = self._parse_move_response(self._post_message(message))
+        #     if ok:
+        #         return True, None
+        return False, original_reason
 
     def move_step(self, direction: int) -> None:
         if (direction < 1) or (direction > 4):

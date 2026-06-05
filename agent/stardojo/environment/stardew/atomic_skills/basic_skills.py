@@ -25,8 +25,29 @@ def move(x, y):
     Parameters:
      - x: The X-coordinate of the destination of move action.
      - y: The Y-coordinate of the destination of move action.
+
+    Returns:
+     - A pair (success, reason). success is True if movement succeeded, and reason is None.
+       On failure success is False and reason is a short code explaining why. Use it in
+       generated programs like: ok, reason = move(x, y); if not ok: ...
+       Note: do NOT write "if not move(x, y)" because the return is a (success, reason) pair.
+
+       Possible reason codes:
+        - unreachable: the target tile is walkable but no path leads to it (e.g. enclosed).
+        - npc_blocked: an NPC stands on the target and there is no free adjacent tile.
+        - target_impassable: the target tile itself is blocked (no path onto it).
+        - target_impassable:<blocker>: blocked by a specific thing naming the blocker,
+          e.g. target_impassable:Stone, target_impassable:Twig, target_impassable:Weeds,
+          target_impassable:Tree, target_impassable:LargeStump, target_impassable:LargeLog,
+          target_impassable:Boulder.
+        - menu_open: a menu was open so movement did not start.
+        - no_response: the game did not respond (timeout / connection issue).
+        - unknown: failed for an unclassified reason.
+
+       When reason is target_impassable with a blocker, prefer using the matching tool toward
+       the tile instead of retrying move (Stone->Pickaxe, Twig/Tree->Axe, Weeds->Scythe).
     """
-    actionproxy.move(x, y)
+    return actionproxy.move(x, y)
 
 
 # @register_skill("move_step")
