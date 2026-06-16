@@ -64,7 +64,7 @@ class Config(metaclass=Singleton):
         constants.SKILL_CONFIG_REGISTERED_SKILLS: None,
     }
 
-    skill_library_with_code = False
+    skill_library_with_code = True
 
     # Config for frame extraction
     VideoFrameExtractor_path = "./agent/res/tool/subfinder/VideoSubFinderWXW.exe"
@@ -99,7 +99,7 @@ class Config(metaclass=Singleton):
 
         # Default LLM parameters
         self.temperature = float(os.getenv("TEMPERATURE", self.temperature))
-        self.max_tokens = int(os.getenv("MAX_TOKENS", "8192"))
+        self.max_tokens = int(os.getenv("MAX_TOKENS", "16384"))
 
         # Memory parameters
         self.memory_backend = os.getenv("MEMORY_BACKEND", "local")
@@ -121,7 +121,12 @@ class Config(metaclass=Singleton):
         # Decision-making image count
         self.action_planning_image_num = 2
         self.number_of_execute_skills = 2
-        self.skill_library_with_code = False
+        self.skill_library_with_code = True
+
+        # Optional zero-token step-0 replay: a replay id (under replays/) or a path to a
+        # replay.json whose program + actions are injected as the first planning step's output,
+        # skipping that LLM call. Set by the runner from --reuse-from; None = plan normally.
+        self.reuse_from: str | None = None
 
         # OCR local checks
         self.ocr_fully_ban = True # whether to fully turn-off OCR checks
