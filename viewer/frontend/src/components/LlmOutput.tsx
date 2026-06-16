@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { CodeBlock } from "@/components/CodeBlock"
 import type { Step } from "@/lib/api"
 
 export function LlmOutput({ step }: { step: Step }) {
@@ -26,9 +27,7 @@ export function LlmOutput({ step }: { step: Step }) {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <pre className="overflow-auto rounded-md bg-muted p-3 text-xs leading-relaxed">
-              <code>{step.program.code}</code>
-            </pre>
+            <CodeBlock code={step.program.code} className="bg-muted" />
           </CardContent>
         </Card>
       )}

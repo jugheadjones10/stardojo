@@ -1,0 +1,4338 @@
+{
+  "id": "farming_clear_all_debris_in_farm__20260606_143431_farming_clear_all_debris_in_farm__step000000",
+  "name": "clear_all_debris_in_farm — step 0",
+  "created_at": 1780753431.918247,
+  "source": {
+    "run_id": "20260606_143431_farming_clear_all_debris_in_farm",
+    "step_num": 0
+  },
+  "task": {
+    "name": "farming_clear_all_debris_in_farm",
+    "description": "clear_all_debris_in_farm"
+  },
+  "context": {
+    "params": {
+      "task_description": "clear_all_debris_in_farm",
+      "skill_library": [
+        {
+          "function_expression": "unattach_item()",
+          "description": "Unattach the item from the current tool. Call template: unattach_item()",
+          "parameters": {}
+        },
+        {
+          "function_expression": "interact(direction)",
+          "description": "Interact with an object or NPC in a specific direction. Also you can call interact to harvest crops. Call template: interact(direction = ...)\nFor example:\n    - call interact(up) to interact with (0,-1)\n    - call interact(right) to interact with (1,0)\n    - call interact(down) to interact with (0,1) \n    - call interact(left) to interact with (-1,0)\n\n\nParameters:\n - direction: a string, up, right, down, and left.",
+          "parameters": {
+            "direction": "a string, up, right, down, and left"
+          }
+        },
+        {
+          "function_expression": "observe()",
+          "description": "Return the current observation dict - the exact same structure shown to you under\n\"Current observation (JSON)\" in the prompt. Call template: observe()\n\nUse it inside a program to read live game state and drive loops/conditionals; re-call\nit after actions that change the world. Observe deliberately between actions rather\nthan in a tight busy loop.",
+          "parameters": {}
+        },
+        {
+          "function_expression": "use(direction)",
+          "description": "Use an item you choose\nYou must move to the target with the right direction before using the tool\nDo any action by \"Use\"\nCall template: use(direction = ...)\nFor example:\n    - call use(up) to use against (0,-1)\n    - call use(right) to use against (1,0)\n    - call use(down) to use against (0,1) \n    - call use(left) to use against (-1,0)\n\nParameters:\n - direction: a string, up, right, down, and left.",
+          "parameters": {
+            "direction": "a string, up, right, down, and left"
+          }
+        },
+        {
+          "function_expression": "choose_option(option_index, quantity, direction)",
+          "description": "Choose an option from a list of options presented by an NPC or object, with optional parameters for buying. Index starts from 1, 0 to close the menu. Call template: choose_option(option_index = ...)\nFor example:\n    choose_option(0,0) to close the menu\n    choose_option(1,0) to choose the first option or continue the chat when there is no option\n    choose_option(2,1) to choose the second option with quantity 1\n    choose_option(1,1,\"in\") to choose the first option with quantity 1 and direction in\n    choose_option(1,1,\"out\") to choose the first option with quantity 1 and direction out\n\nParameters:\n - option_index: The index of the option to choose. This is an integer. 0 to close the menu, 1 to continue the chat.\n - quantity: An optinal integer, the quantity of items to buy if interacting with a shop menu, default is None.\n - direction: A string, in, out, indicating the direction of the option, default is None. Sell or put to a box or a bin option is out, buy or take from a box or a bin option is in.",
+          "parameters": {
+            "option_index": "The index of the option to choose. This is an integer. 0 to close the menu, 1 to continue the chat",
+            "quantity": "An optinal integer, the quantity of items to buy if interacting with a shop menu, default is None",
+            "direction": "A string, in, out, indicating the direction of the option, default is None. Sell or put to a box or a bin option is out, buy or take from a box or a bin option is in"
+          }
+        },
+        {
+          "function_expression": "craft(item)",
+          "description": "Craft an item based on its name. Call template: craft(item = ...)\nFor example:\n    - call craft(\"chest\") to craft chest\n\nParameters:\n - item: The name of the item to craft. A string",
+          "parameters": {
+            "item": "The name of the item to craft. A strin"
+          }
+        },
+        {
+          "function_expression": "choose_item(slot_index)",
+          "description": "Choose the item in the slot. Call template: choose_item(slot_index = ...)\nFor example:\n    - call choose_item(0) to choose the item in the first slot\n\nParameters:\n - slot_index: The index of the inventory slot (0-35). This is an integer",
+          "parameters": {
+            "slot_index": "The index of the inventory slot (0-35). This is an intege"
+          }
+        },
+        {
+          "function_expression": "menu(option, menu_name)",
+          "description": "Open or close a certain menu. Call template: menu(option = ..., menu_name = ...)\nFor example:\n    - call menu(\"open\", \"map\") to open the map\n    - call menu(\"close\", \"current_menu\") to close the current menu\n\nParameters:\n - option: A string, open or close.\n - menu_name: A string, the name of the menu. The candidates for menu_name: map",
+          "parameters": {
+            "option": "A string, open or close",
+            "menu_name": "A string, the name of the menu. The candidates for menu_name: ma"
+          }
+        },
+        {
+          "function_expression": "attach_item(slot_index)",
+          "description": "Attach the item to the slot. Call template: attach_item(slot_index = ...)\nFor example:\n    - call attach_item(0) to attach the item in the first slot to the current tool\n\nParameters:\n - slot_index: The index of the inventory slot (0-35). This is an integer",
+          "parameters": {
+            "slot_index": "The index of the inventory slot (0-35). This is an intege"
+          }
+        },
+        {
+          "function_expression": "move(x, y)",
+          "description": "Move to the position (x, y). Call template: move(x = ..., y = ...)\nFor example:\n    - call move(0, 1) to move to (0, 1)\n    - call move(1, 0) to move to (1, 0)\n\nParameters:\n - x: The X-coordinate of the destination of move action.\n - y: The Y-coordinate of the destination of move action.\n\nReturns:\n - A pair (success, reason). success is True if movement succeeded, and reason is None.\n   On failure success is False and reason is a short code explaining why. Use it in\n   generated programs like: ok, reason = move(x, y); if not ok: ...\n   Note: do NOT write \"if not move(x, y)\" because the return is a (success, reason) pair.\n\n   Possible reason codes:\n    - unreachable: the target tile is walkable but no path leads to it (e.g. enclosed).\n    - npc_blocked: an NPC stands on the target and there is no free adjacent tile.\n    - target_impassable: the target tile itself is blocked (no path onto it).\n    - target_impassable:<blocker>: blocked by a specific thing naming the blocker,\n      e.g. target_impassable:Stone, target_impassable:Twig, target_impassable:Weeds,\n      target_impassable:Tree, target_impassable:LargeStump, target_impassable:LargeLog,\n      target_impassable:Boulder.\n    - menu_open: a menu was open so movement did not start.\n    - no_response: the game did not respond (timeout / connection issue).\n    - unknown: failed for an unclassified reason.\n\n   When reason is target_impassable with a blocker, prefer using the matching tool toward\n   the tile instead of retrying move (Stone->Pickaxe, Twig/Tree->Axe, Weeds->Scythe).",
+          "parameters": {
+            "x": "The X-coordinate of the destination of move action",
+            "y": "The Y-coordinate of the destination of move action"
+          }
+        }
+      ],
+      "action_history": [],
+      "exec_info": {
+        "errors": false,
+        "errors_info": ""
+      },
+      "action_planning_reasoning": "",
+      "self_reflection_reasoning": "",
+      "summarization": "",
+      "subtask_description": "",
+      "subtask_reasoning": "",
+      "observation": {
+        "buildings": [
+          {
+            "name": "Farmhouse",
+            "doorPosition": "64, 14"
+          },
+          {
+            "name": "Greenhouse",
+            "doorPosition": "28, 15"
+          },
+          {
+            "name": "Shipping Bin",
+            "doorPosition": "70, 13"
+          },
+          {
+            "name": "Pet Bowl",
+            "doorPosition": "52, 6"
+          },
+          {
+            "name": "Silo",
+            "doorPosition": "69, 7"
+          },
+          {
+            "name": "Coop",
+            "doorPosition": "54, 14"
+          }
+        ],
+        "crops": [],
+        "exits": [],
+        "basic_knowledge": [
+          "1. Hoe is used to till the soil, Watering Can is used to water the soil, Pickaxe is used to break rocks, Axe is used to chop trees, Scythe is used to harvest crops.",
+          "2. When you want to go through a door, move in front of it by 1 tile, and interact towards it.",
+          "3. Please go to bed at night (after 18:00) even if your task is not yet complete!",
+          "4. Call interact(direction) with a box, a shipping bin or anything else. Call use(direction) to use an item or tool in your inventory."
+        ],
+        "health": "100",
+        "energy": "270.0",
+        "money": "50000",
+        "location": "Farm",
+        "position": [
+          64,
+          15
+        ],
+        "facing_direction": "down",
+        "inventory": [
+          {
+            "slot_index": 0,
+            "name": "Axe",
+            "quantity": 1
+          },
+          {
+            "slot_index": 1,
+            "name": "Hoe",
+            "quantity": 1
+          },
+          {
+            "slot_index": 2,
+            "name": "Watering Can",
+            "quantity": 1
+          },
+          {
+            "slot_index": 3,
+            "name": "Pickaxe",
+            "quantity": 1
+          },
+          {
+            "slot_index": 4,
+            "name": "Scythe",
+            "quantity": 1
+          },
+          {
+            "slot_index": 5,
+            "name": "Rusty Sword",
+            "quantity": 1
+          },
+          {
+            "slot_index": 6,
+            "name": null,
+            "quantity": null
+          },
+          {
+            "slot_index": 7,
+            "name": null,
+            "quantity": null
+          },
+          {
+            "slot_index": 8,
+            "name": null,
+            "quantity": null
+          },
+          {
+            "slot_index": 9,
+            "name": null,
+            "quantity": null
+          },
+          {
+            "slot_index": 10,
+            "name": null,
+            "quantity": null
+          },
+          {
+            "slot_index": 11,
+            "name": null,
+            "quantity": null
+          }
+        ],
+        "chosen_item": {
+          "index": 0,
+          "currentitem": "Axe"
+        },
+        "time": "6:00 AM",
+        "day": "5",
+        "season": "spring",
+        "farm_animals": [
+          {
+            "Type": "White Chicken",
+            "Name": "Chicken_1",
+            "Position": {
+              "X": 3,
+              "Y": 5
+            },
+            "Friendship": 0,
+            "IsAdult": true,
+            "CurrentProduce": null,
+            "Happiness": 255,
+            "isTouched": false
+          }
+        ],
+        "farm_pets": [
+          {
+            "Type": "Cat",
+            "Name": "Cat_1",
+            "Position": {
+              "X": 54,
+              "Y": 8
+            },
+            "Friendship": 0,
+            "isTouched": false
+          }
+        ],
+        "farm_buildings": [
+          {
+            "type": "Farmhouse",
+            "position": "59, 12",
+            "isAnimalDoorOpen": false,
+            "isBowlFull": null,
+            "hayNumber": 0,
+            "id": "0a9a23c5-621e-44fc-a6ca-caa1666b821e",
+            "upgradeLevel": 0
+          },
+          {
+            "type": "Greenhouse",
+            "position": "25, 10",
+            "isAnimalDoorOpen": false,
+            "isBowlFull": null,
+            "hayNumber": 0,
+            "id": "60eedcdb-d737-4f60-a02a-e025336a5887",
+            "upgradeLevel": null
+          },
+          {
+            "type": "Shipping Bin",
+            "position": "71, 14",
+            "isAnimalDoorOpen": false,
+            "isBowlFull": null,
+            "hayNumber": 0,
+            "id": "c150b74c-eb95-4356-bb94-35df6ee21973",
+            "upgradeLevel": null
+          },
+          {
+            "type": "Pet Bowl",
+            "position": "53, 7",
+            "isAnimalDoorOpen": false,
+            "isBowlFull": false,
+            "hayNumber": 0,
+            "id": "ec78087e-42d9-4d89-b27e-6ea4d822b0ae",
+            "upgradeLevel": null
+          },
+          {
+            "type": "Silo",
+            "position": "70, 8",
+            "isAnimalDoorOpen": false,
+            "isBowlFull": null,
+            "hayNumber": 0,
+            "id": "8f13ce17-07a8-4392-9a07-8ef8f855ca27",
+            "upgradeLevel": null
+          },
+          {
+            "type": "Coop",
+            "position": "53, 12",
+            "isAnimalDoorOpen": false,
+            "isBowlFull": null,
+            "hayNumber": 0,
+            "id": "b03185ca-5d8d-447c-bdac-0bfd38c82810",
+            "upgradeLevel": null
+          }
+        ],
+        "surroundings": [
+          {
+            "position": [
+              -15,
+              -7
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -15,
+              -6
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -15,
+              -5
+            ],
+            "object": [
+              "Twig"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -15,
+              -4
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -15,
+              -3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -15,
+              -2
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -15,
+              -1
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -15,
+              0
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -15,
+              1
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -15,
+              2
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -15,
+              3
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -15,
+              4
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -15,
+              5
+            ],
+            "object": [
+              "Tree"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -15,
+              6
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -15,
+              7
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -15,
+              8
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -14,
+              -7
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -14,
+              -6
+            ],
+            "object": [
+              "Stone"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -14,
+              -5
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -14,
+              -4
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -14,
+              -3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -14,
+              -2
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -14,
+              -1
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -14,
+              0
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -14,
+              1
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -14,
+              2
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -14,
+              3
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -14,
+              4
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -14,
+              5
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -14,
+              6
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -14,
+              7
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -14,
+              8
+            ],
+            "object": [
+              "Stone"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -13,
+              -7
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -13,
+              -6
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -13,
+              -5
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -13,
+              -4
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -13,
+              -3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -13,
+              -2
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -13,
+              -1
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -13,
+              0
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -13,
+              1
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -13,
+              2
+            ],
+            "object": [
+              "Stone"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -13,
+              3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -13,
+              4
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -13,
+              5
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -13,
+              6
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -13,
+              7
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -13,
+              8
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -12,
+              -7
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -12,
+              -6
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -12,
+              -5
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -12,
+              -4
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -12,
+              -3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -12,
+              -2
+            ],
+            "object": [
+              "Tree"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -12,
+              -1
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -12,
+              0
+            ],
+            "object": [
+              "Twig"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -12,
+              1
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -12,
+              2
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -12,
+              3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -12,
+              4
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -12,
+              5
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -12,
+              6
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -12,
+              7
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -12,
+              8
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -11,
+              -7
+            ],
+            "object": [
+              "Pet Bowl"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -11,
+              -6
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -11,
+              -5
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -11,
+              -4
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -11,
+              -3
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -11,
+              -2
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -11,
+              -1
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -11,
+              0
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -11,
+              1
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -11,
+              2
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -11,
+              3
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -11,
+              4
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -11,
+              5
+            ],
+            "object": [
+              "Twig"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -11,
+              6
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -11,
+              7
+            ],
+            "object": [
+              "Tree"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -11,
+              8
+            ],
+            "object": [
+              "Stone"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -10,
+              -7
+            ],
+            "object": [
+              "Pet Bowl"
+            ],
+            "npc on this tile": "Name: Cat_1 Friendship: 0 isTalked: False GiftsToday: ",
+            "tile_properties": "Buildable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -10,
+              -6
+            ],
+            "tile_properties": "Buildable: True; NoSpawn: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -10,
+              -5
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; Diggable: True; NoSpawn: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -10,
+              -4
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -10,
+              -3
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -10,
+              -2
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -10,
+              -1
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -10,
+              0
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -10,
+              1
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -10,
+              2
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -10,
+              3
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -10,
+              4
+            ],
+            "object": [
+              "Stone"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -10,
+              5
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -10,
+              6
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -10,
+              7
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -10,
+              8
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -9,
+              -7
+            ]
+          },
+          {
+            "position": [
+              -9,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -9,
+              -5
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -9,
+              -4
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -9,
+              -3
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -9,
+              -2
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -9,
+              -1
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -9,
+              0
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -9,
+              1
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -9,
+              2
+            ],
+            "object": [
+              "Stone"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -9,
+              3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -9,
+              4
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -9,
+              5
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -9,
+              6
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -9,
+              7
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -9,
+              8
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -8,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -8,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -8,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -8,
+              -4
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -8,
+              -3
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -8,
+              -2
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -8,
+              -1
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -8,
+              0
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -8,
+              1
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -8,
+              2
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -8,
+              3
+            ],
+            "object": [
+              "Tree"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -8,
+              4
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -8,
+              5
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -8,
+              6
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -8,
+              7
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -8,
+              8
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -7,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -7,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -7,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -7,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -7,
+              -3
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -7,
+              -2
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -7,
+              -1
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -7,
+              0
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -7,
+              1
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -7,
+              2
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -7,
+              3
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -7,
+              4
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -7,
+              5
+            ],
+            "object": [
+              "Twig"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -7,
+              6
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -7,
+              7
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -7,
+              8
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -6,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -6,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -6,
+              -5
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -6,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -6,
+              -3
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -6,
+              -2
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -6,
+              -1
+            ],
+            "object": [
+              "Coop"
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -6,
+              0
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -6,
+              1
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -6,
+              2
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -6,
+              3
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -6,
+              4
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -6,
+              5
+            ],
+            "object": [
+              "Stone"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -6,
+              6
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -6,
+              7
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -6,
+              8
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -5,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -5,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -5,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -5,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -5,
+              -3
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -5,
+              -2
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -5,
+              -1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -5,
+              0
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -5,
+              1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -5,
+              2
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -5,
+              3
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -5,
+              4
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -5,
+              5
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -5,
+              6
+            ],
+            "object": [
+              "Stone"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -5,
+              7
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -5,
+              8
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -4,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -4,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -4,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -4,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -4,
+              -3
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -4,
+              -2
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -4,
+              -1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -4,
+              0
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -4,
+              1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -4,
+              2
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -4,
+              3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -4,
+              4
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -4,
+              5
+            ],
+            "object": [
+              "Twig"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -4,
+              6
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -4,
+              7
+            ],
+            "object": [
+              "Tree"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -4,
+              8
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -3,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -3,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -3,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -3,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -3,
+              -3
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -3,
+              -2
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -3,
+              -1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -3,
+              0
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -3,
+              1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -3,
+              2
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -3,
+              3
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -3,
+              4
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -3,
+              5
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -3,
+              6
+            ],
+            "object": [
+              "Twig"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -3,
+              7
+            ],
+            "object": [
+              "Stone"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -3,
+              8
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -2,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -2,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -2,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -2,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -2,
+              -3
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -2,
+              -2
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -2,
+              -1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -2,
+              0
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -2,
+              1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -2,
+              2
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -2,
+              3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -2,
+              4
+            ],
+            "object": [
+              "Stone"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -2,
+              5
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -2,
+              6
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -2,
+              7
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -2,
+              8
+            ],
+            "object": [
+              "Tree"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -1,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -1,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -1,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -1,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -1,
+              -3
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -1,
+              -2
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -1,
+              -1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -1,
+              0
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -1,
+              1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; "
+          },
+          {
+            "position": [
+              -1,
+              2
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              -1,
+              3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -1,
+              4
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -1,
+              5
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              -1,
+              6
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -1,
+              7
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              -1,
+              8
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              0,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              0,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              0,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              0,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              0,
+              -3
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              0,
+              -2
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              0,
+              -1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              0,
+              0
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              0,
+              1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; "
+          },
+          {
+            "position": [
+              0,
+              2
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              0,
+              3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              0,
+              4
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              0,
+              5
+            ],
+            "object": [
+              "Stone"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              0,
+              6
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              0,
+              7
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              0,
+              8
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              1,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              1,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              1,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              1,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              1,
+              -3
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              1,
+              -2
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              1,
+              -1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              1,
+              0
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              1,
+              1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; "
+          },
+          {
+            "position": [
+              1,
+              2
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              1,
+              3
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              1,
+              4
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              1,
+              5
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              1,
+              6
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              1,
+              7
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              1,
+              8
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              2,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              2,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              2,
+              -5
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; Type: Grass; "
+          },
+          {
+            "position": [
+              2,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              2,
+              -3
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              2,
+              -2
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              2,
+              -1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              2,
+              0
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              2,
+              1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              2,
+              2
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              2,
+              3
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              2,
+              4
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              2,
+              5
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              2,
+              6
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              2,
+              7
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              2,
+              8
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              3,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              3,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              3,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              3,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              3,
+              -3
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              3,
+              -2
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              3,
+              -1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              3,
+              0
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              3,
+              1
+            ],
+            "object": [
+              "Farmhouse"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              3,
+              2
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              3,
+              3
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              3,
+              4
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              3,
+              5
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              3,
+              6
+            ],
+            "object": [
+              "Twig"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              3,
+              7
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              3,
+              8
+            ],
+            "object": [
+              "Grass"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              4,
+              -7
+            ],
+            "tile_properties": "NoFurniture: True; NoSpawn: All; Type: Stone; placeable: F; "
+          },
+          {
+            "position": [
+              4,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              4,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              4,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              4,
+              -3
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              4,
+              -2
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              4,
+              -1
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              4,
+              0
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              4,
+              1
+            ],
+            "object": [
+              "mailbox"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              4,
+              2
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; "
+          },
+          {
+            "position": [
+              4,
+              3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              4,
+              4
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              4,
+              5
+            ],
+            "object": [
+              "Stone"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              4,
+              6
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              4,
+              7
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              4,
+              8
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              5,
+              -7
+            ],
+            "tile_properties": "NoFurniture: True; NoSpawn: All; Type: Stone; placeable: F; "
+          },
+          {
+            "position": [
+              5,
+              -6
+            ],
+            "tile_properties": "NoFurniture: True; NoSpawn: All; Type: Stone; placeable: f; "
+          },
+          {
+            "position": [
+              5,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              5,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              5,
+              -3
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              5,
+              -2
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              5,
+              -1
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              5,
+              0
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              5,
+              1
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              5,
+              2
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              5,
+              3
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              5,
+              4
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              5,
+              5
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              5,
+              6
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              5,
+              7
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              5,
+              8
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              6,
+              -7
+            ],
+            "object": [
+              "Silo"
+            ],
+            "tile_properties": "NoFurniture: True; NoSpawn: All; Type: Stone; placeable: f; "
+          },
+          {
+            "position": [
+              6,
+              -6
+            ],
+            "object": [
+              "Silo"
+            ],
+            "tile_properties": "NoFurniture: True; NoSpawn: All; Type: Stone; placeable: F; "
+          },
+          {
+            "position": [
+              6,
+              -5
+            ],
+            "object": [
+              "Silo"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              6,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              6,
+              -3
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              6,
+              -2
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              6,
+              -1
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              6,
+              0
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              6,
+              1
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              6,
+              2
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              6,
+              3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              6,
+              4
+            ],
+            "object": [
+              "Stone"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              6,
+              5
+            ],
+            "object": [
+              "Twig"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              6,
+              6
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              6,
+              7
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              6,
+              8
+            ],
+            "object": [
+              "Tree"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              7,
+              -7
+            ],
+            "object": [
+              "Silo"
+            ],
+            "tile_properties": "NoFurniture: True; NoSpawn: All; Type: Stone; placeable: F; "
+          },
+          {
+            "position": [
+              7,
+              -6
+            ],
+            "object": [
+              "Silo"
+            ],
+            "tile_properties": "NoFurniture: True; NoSpawn: All; Type: Stone; placeable: f; "
+          },
+          {
+            "position": [
+              7,
+              -5
+            ],
+            "object": [
+              "Silo"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              7,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              7,
+              -3
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              7,
+              -2
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              7,
+              -1
+            ],
+            "object": [
+              "Shipping Bin"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              7,
+              0
+            ]
+          },
+          {
+            "position": [
+              7,
+              1
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              7,
+              2
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              7,
+              3
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              7,
+              4
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              7,
+              5
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              7,
+              6
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              7,
+              7
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              7,
+              8
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              8,
+              -7
+            ],
+            "object": [
+              "Silo"
+            ],
+            "tile_properties": "NoFurniture: True; NoSpawn: All; Type: Stone; placeable: f; "
+          },
+          {
+            "position": [
+              8,
+              -6
+            ],
+            "object": [
+              "Silo"
+            ],
+            "tile_properties": "NoFurniture: True; NoSpawn: All; Type: Stone; placeable: F; "
+          },
+          {
+            "position": [
+              8,
+              -5
+            ],
+            "object": [
+              "Silo"
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              8,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              8,
+              -3
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              8,
+              -2
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              8,
+              -1
+            ],
+            "object": [
+              "Shipping Bin"
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              8,
+              0
+            ],
+            "tile_properties": "Type: Dirt; "
+          },
+          {
+            "position": [
+              8,
+              1
+            ],
+            "tile_properties": "Type: Dirt; "
+          },
+          {
+            "position": [
+              8,
+              2
+            ],
+            "tile_properties": "Type: Dirt; "
+          },
+          {
+            "position": [
+              8,
+              3
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              8,
+              4
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              8,
+              5
+            ],
+            "object": [
+              "Tree"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              8,
+              6
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              8,
+              7
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              8,
+              8
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              9,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              9,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              9,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              9,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              9,
+              -3
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; Type: Grass; "
+          },
+          {
+            "position": [
+              9,
+              -2
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              9,
+              -1
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              9,
+              0
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              9,
+              1
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              9,
+              2
+            ],
+            "tile_properties": "Type: Dirt; "
+          },
+          {
+            "position": [
+              9,
+              3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              9,
+              4
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              9,
+              5
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              9,
+              6
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              9,
+              7
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              9,
+              8
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              10,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              10,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              10,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              10,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              10,
+              -3
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              10,
+              -2
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              10,
+              -1
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              10,
+              0
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              10,
+              1
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              10,
+              2
+            ],
+            "tile_properties": "Type: Dirt; "
+          },
+          {
+            "position": [
+              10,
+              3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              10,
+              4
+            ],
+            "object": [
+              "Stone"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              10,
+              5
+            ],
+            "object": [
+              "Tree"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              10,
+              6
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              10,
+              7
+            ],
+            "object": [
+              "Stone"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              10,
+              8
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              11,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              11,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              11,
+              -5
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              11,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              11,
+              -3
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              11,
+              -2
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              11,
+              -1
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              11,
+              0
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              11,
+              1
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              11,
+              2
+            ],
+            "tile_properties": "Type: Dirt; "
+          },
+          {
+            "position": [
+              11,
+              3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              11,
+              4
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              11,
+              5
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              11,
+              6
+            ],
+            "tile_properties": "Diggable: True; "
+          },
+          {
+            "position": [
+              11,
+              7
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              11,
+              8
+            ],
+            "object": [
+              "Twig"
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              12,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              12,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              12,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              12,
+              -4
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              12,
+              -3
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              12,
+              -2
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              12,
+              -1
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              12,
+              0
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              12,
+              1
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              12,
+              2
+            ],
+            "tile_properties": "Type: Dirt; "
+          },
+          {
+            "position": [
+              12,
+              3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              12,
+              4
+            ],
+            "tile_properties": "Buildable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              12,
+              5
+            ],
+            "tile_properties": "Buildable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              12,
+              6
+            ],
+            "tile_properties": "Buildable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              12,
+              7
+            ],
+            "object": [
+              "Weeds"
+            ],
+            "tile_properties": "Buildable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              12,
+              8
+            ],
+            "tile_properties": "Buildable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              13,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              13,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              13,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              13,
+              -4
+            ],
+            "tile_properties": "Buildable: True; "
+          },
+          {
+            "position": [
+              13,
+              -3
+            ],
+            "tile_properties": "Buildable: True; "
+          },
+          {
+            "position": [
+              13,
+              -2
+            ],
+            "tile_properties": "Buildable: True; "
+          },
+          {
+            "position": [
+              13,
+              -1
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              13,
+              0
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              13,
+              1
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              13,
+              2
+            ],
+            "tile_properties": "Type: Dirt; "
+          },
+          {
+            "position": [
+              13,
+              3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              13,
+              4
+            ]
+          },
+          {
+            "position": [
+              13,
+              5
+            ]
+          },
+          {
+            "position": [
+              13,
+              6
+            ]
+          },
+          {
+            "position": [
+              13,
+              7
+            ]
+          },
+          {
+            "position": [
+              13,
+              8
+            ]
+          },
+          {
+            "position": [
+              14,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              14,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              14,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              14,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              14,
+              -3
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              14,
+              -2
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              14,
+              -1
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              14,
+              0
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              14,
+              1
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; Type: Grass; "
+          },
+          {
+            "position": [
+              14,
+              2
+            ],
+            "tile_properties": "Type: Dirt; "
+          },
+          {
+            "position": [
+              14,
+              3
+            ],
+            "tile_properties": "Buildable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              14,
+              4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              14,
+              5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              14,
+              6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              14,
+              7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              14,
+              8
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              15,
+              -7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              15,
+              -6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              15,
+              -5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              15,
+              -4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              15,
+              -3
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              15,
+              -2
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              15,
+              -1
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              15,
+              0
+            ],
+            "tile_properties": "Buildable: True; "
+          },
+          {
+            "position": [
+              15,
+              1
+            ],
+            "tile_properties": "Buildable: True; CanPlantTrees: True; NoSpawn: True; "
+          },
+          {
+            "position": [
+              15,
+              2
+            ],
+            "tile_properties": "Type: Dirt; "
+          },
+          {
+            "position": [
+              15,
+              3
+            ],
+            "tile_properties": "Diggable: True; Type: Dirt; "
+          },
+          {
+            "position": [
+              15,
+              4
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              15,
+              5
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              15,
+              6
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              15,
+              7
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          },
+          {
+            "position": [
+              15,
+              8
+            ],
+            "tile_properties": "Buildable: True; Type: Grass; "
+          }
+        ],
+        "furniture": [],
+        "current_menu": {
+          "type": "No Menu",
+          "message": null,
+          "currentprizetrack": null,
+          "dialogues": null,
+          "chats": null,
+          "shopmenudata": null,
+          "animalsmenudata": null,
+          "responses": null,
+          "blueprints": null,
+          "itemsinchest": null
+        },
+        "action": null
+      },
+      "image_introduction": {
+        "image_introduction": [
+          {
+            "path": "../../env/screen_shot_buffer/screenshot_6000_0.jpeg"
+          }
+        ]
+      },
+      "image_paths": [
+        "images/0.jpeg"
+      ]
+    },
+    "prompt_version": "action_planning_open",
+    "render_hash": "sha256:9f3c17436dbd909d4eb16093e46148f5b05d90540bfe0e6756781f1687e56bca",
+    "image_paths": [
+      "images/0.jpeg"
+    ]
+  },
+  "notes": null
+}

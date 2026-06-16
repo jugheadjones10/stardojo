@@ -14,11 +14,14 @@ import ast
 import json
 import os
 import re
+import shutil
 from typing import Optional
 
+from .agent_bridge import render_text_messages
 from .pricing import context_frac, step_cost
 
 PLANNING = "planning.jsonl"
+OBSERVATIONS = "observations.jsonl"
 STEPS = "steps.jsonl"
 USAGE = "usage.jsonl"
 STATUS = "status.json"
@@ -115,11 +118,11 @@ def _parse_action_call(text: str):
     return skill_name, params
 
 
-def _action_items(action_calls, timings, step_exec_start, state):
-    """Zip planning.jsonl action call strings with steps.jsonl `action_timings` windows.
+def _action_items(action_calls, timings, state):
+    """Zip planning.jsonl action call strings with steps.jsonl `action_timings` (for skill_name).
 
-    Action text/order comes from the call strings; per-action clip ranges (clip-relative seconds)
-    come from the epoch windows. No timing (1e Edit 2 absent, or an active step) -> video: null.
+    Action text/order comes from the call strings; the timing window only backfills skill_name
+    when the call string didn't carry it.
     """
     timings = timings or []
     items = []
@@ -128,17 +131,6 @@ def _action_items(action_calls, timings, step_exec_start, state):
         skill_name, params = _parse_action_call(text)
         if win and win.get("skill_name"):
             skill_name = skill_name or win["skill_name"]
-        video = None
-        if (
-            win
-            and step_exec_start is not None
-            and win.get("exec_start") is not None
-            and win.get("exec_end") is not None
-        ):
-            video = {
-                "start_s": max(0.0, win["exec_start"] - step_exec_start),
-                "end_s": win["exec_end"] - step_exec_start,
-            }
         items.append(
             {
                 "index": i,
@@ -146,26 +138,57 @@ def _action_items(action_calls, timings, step_exec_start, state):
                 "skill_name": skill_name,
                 "params": params,
                 "status": "active" if state == "active" else "complete",
-                "video": video,
             }
         )
     return items
 
 
-def _clip_video(run_id, step, state):
-    """Build the step's {clip_url, duration_s} block, or None for an active/0-frame step."""
+def _clip_video(run_id, run_dir, step, state):
+    """Build the step's {clip_url, duration_s} block, or None if there is no clip on disk."""
     if state == "active" or not step:
         return None
     clip = step.get("clip_file")
     if not clip:
         return None
-    start_f, end_f, fps = step.get("start_frame_id"), step.get("end_frame_id"), step.get("fps")
-    duration = None
-    if fps and start_f is not None and end_f is not None and end_f > start_f:
-        duration = (end_f - start_f) / fps
+    if not os.path.exists(os.path.join(run_dir, VIDEO_DIR, clip)):
+        return None
+    start, end = step.get("step_exec_start"), step.get("step_exec_end")
+    duration = (end - start) if (start is not None and end is not None and end > start) else None
     return {
         "clip_url": f"/api/runs/{run_id}/video/{clip}",
         "duration_s": duration,
+    }
+
+
+def llm_input(planning: Optional[dict], observation: Optional[dict]) -> dict:
+    """Build the step's LLM-input block, rendering the prompt lazily from the stored observation.
+
+    New runs store structured `params` in observations.jsonl; we re-render text-only messages via
+    the shared renderer and flag drift if the recomputed render hash differs from the stored one.
+    Legacy runs (no observation) fall back to any prompt that was stored inline on planning.jsonl.
+    """
+    p = planning or {}
+    images = p.get("image_paths", [])
+    if observation is not None:
+        params = observation.get("params", {})
+        version = observation.get("prompt_version")
+        messages, recomputed = render_text_messages(params, version)
+        stored = observation.get("render_hash")
+        return {
+            "messages": messages,
+            "images": images,
+            "prompt_version": version,
+            "render_drift": bool(stored and recomputed and stored != recomputed),
+            "reconstructable": bool(messages),
+        }
+    # Legacy fallback: prompt was stored inline (pre-Phase-1 runs).
+    legacy = p.get("messages")
+    return {
+        "messages": legacy if legacy is not None else [],
+        "images": images,
+        "prompt_version": None,
+        "render_drift": False,
+        "reconstructable": legacy is not None,
     }
 
 
@@ -194,6 +217,21 @@ class RunParser:
             if os.path.isfile(os.path.join(self.runs_root, name, PLANNING))
         ]
 
+    def delete_run(self, run_id: str) -> bool:
+        """Permanently remove a run's directory. Returns False if it isn't a valid run.
+
+        Resolves the target strictly inside `runs_root` (reject traversal) before deleting.
+        """
+        if not self.is_run(run_id):
+            return False
+        root = os.path.abspath(self.runs_root)
+        target = os.path.abspath(self.run_dir(run_id))
+        if os.path.commonpath([root, target]) != root or target == root:
+            return False
+        shutil.rmtree(target)
+        self._cache.pop(run_id, None)
+        return True
+
     # -- caching -----------------------------------------------------------
 
     def _cache_key(self, run_dir: str):
@@ -204,7 +242,7 @@ class RunParser:
             except FileNotFoundError:
                 return None
 
-        return (sig(PLANNING), sig(USAGE), sig(STEPS), sig(STATUS))
+        return (sig(PLANNING), sig(OBSERVATIONS), sig(USAGE), sig(STEPS), sig(STATUS))
 
     # -- run list ----------------------------------------------------------
 
@@ -261,11 +299,13 @@ class RunParser:
 
     def _build_manifest(self, run_id: str, run_dir: str) -> dict:
         planning = _read_jsonl(os.path.join(run_dir, PLANNING))
+        observations = _read_jsonl(os.path.join(run_dir, OBSERVATIONS))
         steps_raw = _read_jsonl(os.path.join(run_dir, STEPS))
         usage_raw = _read_jsonl(os.path.join(run_dir, USAGE))
         status = _read_json(os.path.join(run_dir, STATUS)) or {}
 
         planning_by = {p["step_num"]: p for p in planning if "step_num" in p}
+        obs_by = {o["step_num"]: o for o in observations if "step_num" in o}
         steps_by = {s["step_num"]: s for s in steps_raw if "step_num" in s}
         usage_by = {u["step_num"]: u for u in usage_raw if "step_num" in u}
 
@@ -275,12 +315,17 @@ class RunParser:
         # A live run's sidecars can be out of step with each other; whichever is "ahead" defines
         # the trailing step. Union the step numbers so we never drop an in-progress step.
         all_nums = sorted(set(planning_by) | set(steps_by) | set(usage_by))
+        last_num = all_nums[-1] if all_nums else None
 
         steps_out = []
         for num in all_nums:
             p, s, u = planning_by.get(num), steps_by.get(num), usage_by.get(num)
-            # "active": LLM I/O or usage not yet flushed (the trailing step of a running run).
-            state = "complete" if (p is not None and u is not None) else "active"
+            # "active" = still executing. It's ONLY the trailing step of a *live* run that has
+            # not yet written its execution record. Usage (`u`) is LLM-specific and is
+            # legitimately absent for injected/replay steps (no LLM call), so it must not gate
+            # completeness -- otherwise such a step spins forever. The steps.jsonl record (`s`)
+            # is the execution-finished signal that holds for both LLM and injected steps.
+            state = "active" if (live and num == last_num and s is None) else "complete"
 
             tokens = {
                 "prompt": u.get("prompt_tokens") if u else None,
@@ -298,19 +343,15 @@ class RunParser:
                     "context_window": context_frac(u, self.pricing),
                     "tokens": tokens,
                     "cost_usd": step_cost(u, self.pricing),
-                    "video": _clip_video(run_id, s, state),
+                    "video": _clip_video(run_id, run_dir, s, state),
                     "actions": _action_items(
                         (p or {}).get("actions", []),
                         (s or {}).get("action_timings"),
-                        (s or {}).get("step_exec_start"),
                         state,
                     ),
                     "program": _program_obj((p or {}).get("program")),
                     "reasoning": (p or {}).get("reasoning", ""),
-                    "llm_input": {
-                        "messages": (p or {}).get("messages", []),
-                        "images": (p or {}).get("image_paths", []),
-                    },
+                    "llm_input": llm_input(p, obs_by.get(num)),
                     "llm_output_raw": (p or {}).get("raw_response"),
                 }
             )

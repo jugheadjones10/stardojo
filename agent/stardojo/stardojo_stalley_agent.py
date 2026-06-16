@@ -345,25 +345,46 @@ class StalleyAgent():
         except Exception as e:
             logger.warn(f"usage logging failed for step {step_num}: {e}")
 
-    def _log_planning(self, step_num, obs, messages, raw_response, reasoning, program, actions):
+    def _log_planning(self, step_num, obs, raw_response, reasoning, program, actions, error=None):
+        """Per-step LLM *output* sidecar. The rendered prompt is intentionally NOT stored here;
+        it is recomputed on demand from observations.jsonl by the shared renderer (see
+        _log_observation)."""
         images = self._persist_step_images(step_num, obs.get("image_paths", []))
         record = {
             "step_num": step_num,
             "ts": time.time(),
             "image_paths": images,
-            "messages": self._strip_message_images(messages),
             "raw_response": raw_response,
             "reasoning": reasoning,
             "program": program or None,
             "actions": actions,
+            "error": error,
         }
+        self._append_jsonl("planning.jsonl", record, step_num)
+
+    def _log_observation(self, step_num, params, prompt_version, render_hash):
+        """Per-step structured-input sidecar: the exact ``params`` fed to the renderer plus the
+        prompt provenance (template version + text-render hash). This is the single source of
+        truth from which the prompt is re-rendered for the viewer and for fixtures."""
+        record = {
+            "step_num": step_num,
+            "ts": time.time(),
+            "params": params,
+            "prompt_version": prompt_version,
+            "render_hash": render_hash,
+        }
+        self._append_jsonl("observations.jsonl", record, step_num)
+
+    def _append_jsonl(self, filename, record, step_num):
+        """Append one JSON record to runs/<run_id>/<filename>. Best-effort: logging must never
+        crash a run, so failures are swallowed with a warning."""
         try:
-            path = os.path.join(config.work_dir, "planning.jsonl")
+            path = os.path.join(config.work_dir, filename)
             with open(path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
                 f.flush()
         except Exception as e:
-            logger.warn(f"planning logging failed for step {step_num}: {e}")
+            logger.warn(f"{filename} logging failed for step {step_num}: {e}")
 
     def _persist_step_images(self, step_num, image_paths):
         """Copy a step's screenshots into runs/<run_id>/images/ so they survive the shared
