@@ -262,8 +262,42 @@ def attach_item(slot_index):
 def unattach_item():
     """
     Unattach the item from the current tool. Call template: unattach_item()
+
+    Returns:
+     - A pair (success, reason). (True, None) on success; (False, reason) on failure,
+       where reason is "no_response" or "busy:<state>".
     """
-    actionproxy.unattach_item()
+    return actionproxy.unattach_item()
+
+
+@register_skill("confirm_level_up")
+def confirm_level_up(profession_choice=None):
+    """
+    Press "OK" on the end-of-day level-up menu to dismiss it, choosing a profession when the
+    game asks. Call template: confirm_level_up() or confirm_level_up(profession_choice=...)
+
+    Only call this when the observation shows current_menu["type"] == "LevelUpMenu" (the game
+    levels a skill up at the end of the day and blocks all other actions until the menu is
+    dismissed; other primitives return busy:menu:LevelUpMenu while it is up).
+
+    On a profession level (skill level 5 or 10) the menu offers a choice, surfaced exactly like
+    a dialogue: read current_menu["responses"], where each entry has a "responsekey" (the
+    1-based choice index) and a "responsetext" (the profession's title and effects). Pass the
+    chosen index as profession_choice (e.g. confirm_level_up(profession_choice=1) or
+    confirm_level_up(profession_choice=2)). On a regular level-up there is no choice, so just
+    call confirm_level_up(). If you omit profession_choice on a profession level, the first
+    option is picked so the run does not stall.
+
+    Parameters:
+     - profession_choice: An optional integer (1-based) selecting a profession on level 5/10,
+       matching current_menu["responses"][i]["responsekey"]. Omit on regular level-ups.
+
+    Returns:
+     - A pair (success, reason). (True, None) on success. On failure (False, reason), where
+       reason is "no_level_up_menu" (no level-up menu is open), "level_up_not_ready" (menu is
+       still appearing; re-observe and retry), or "no_response" (timeout / mod unresponsive).
+    """
+    return actionproxy.confirm_level_up(profession_choice)
 
 
 @register_skill("menu")
@@ -309,6 +343,7 @@ __all__ = [
     "choose_option",
     "attach_item",
     "unattach_item",
+    "confirm_level_up",
     "menu",
     #"navigate"
 ]
