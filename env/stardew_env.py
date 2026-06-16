@@ -348,10 +348,19 @@ class StarDojo(gym.Env):
             "time": str(obs["GameState"]["Time"]),
             "day": str(obs["GameState"]["DayOfMonth"]),
             "season": obs["GameState"]["Season"],
+            # Transient "game is busy / non-interactive" flags mirrored from the mod.
+            # observe() bypasses the mod's waitForReady, so these surface a blocking
+            # state (pass-out, cutscene, fade, tool animation) the program can branch on.
+            "event_state": {
+                "passing_out": obs["GameState"]["PassingOut"],
+                "fade_to_black": obs["GameState"]["FadeToBlack"],
+                "event_up": obs["GameState"]["EventUp"],
+                "using_tool": obs["GameState"]["UsingTool"],
+            },
             "farm_animals": obs["Farm"]["Animals"],
             "farm_pets": obs["Farm"]["Pets"],
             "farm_buildings": obs["Farm"]["Buildings"],
-            "image_paths": self.image_paths,
+            "image_paths": list(self.image_paths),
             "surroundings": info_list,
             "crops": crops,
             "exits": exits,

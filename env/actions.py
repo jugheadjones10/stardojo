@@ -240,11 +240,15 @@ class ActionProxy:
     def _parse_move_response(self, raw: str | None) -> tuple[bool, str | None]:
         """Parse a move response from the mod into (success, reason_or_none).
 
-        The mod (ActionsAPI.move_relative) emits exactly two shapes:
-          - "true"                    -> success, returned as (True, None)
+        The mod emits these shapes:
+          - "true"                     -> success, returned as (True, None)
           - "false%<reason[:blocker]>" -> failure, returned as (False, reason)
+          - "busy:<reason>"            -> failure, returned as (False, "busy:<reason>")
         where <reason> is always a non-empty code (e.g. "unreachable",
-        "target_impassable:Stone", "npc_blocked").
+        "target_impassable:Stone", "npc_blocked"). The "busy:*" shape comes from
+        waitForReady, which gates moves just like other commands and replies
+        "busy:<reason>" (e.g. busy:menu:SaveGameMenu, busy:passing_out, busy:fading)
+        when a blocking event is in progress.
 
         A None raw means the socket produced no response (mod down / timeout),
         returned as (False, "no_response"). Any other shape is unexpected and
@@ -256,11 +260,37 @@ class ActionProxy:
         text = raw.strip()
         if text == "true":
             return True, None
+        # waitForReady gates every move with the same blocking-state check as other
+        # commands, so a move can come back as "busy:<reason>" (e.g. busy:menu:SaveGameMenu
+        # during the end-of-day save, busy:passing_out, busy:fading). Surface it as a
+        # failure reason - matching _parse_action_response and the documented primitive
+        # contract - instead of crashing on an "unexpected" shape.
+        if text.startswith("busy:"):
+            return False, text
         head, sep, reason = text.partition("%")
         reason = reason.strip()
         if head == "false" and sep and reason:
             return False, reason
         raise ValueError(f"Unexpected move response from mod: {raw!r}")
+
+    def _parse_action_response(self, raw: str | None) -> tuple[bool, str | None]:
+        """Parse a generic (non-move) action reply into (success, reason_or_none).
+
+        - None                -> (False, "no_response")   # socket timeout / mod down
+        - "busy:<reason>"     -> (False, "busy:<reason>")  # blocking event in progress
+        - anything else       -> (True, None)              # e.g. "Message received"
+
+        The mod returns "busy:<reason>" (e.g. busy:passing_out, busy:menu:LevelUpMenu,
+        busy:fading, busy:using_tool) when waitForReady gives up because the game is in a
+        non-interactive state. A None raw means the socket produced no usable reply at all
+        (timeout / mod unresponsive), which is distinct from a "busy" reply.
+        """
+        if raw is None:
+            return False, "no_response"
+        text = raw.strip()
+        if text.startswith("busy:"):
+            return False, text
+        return True, None
 
     def move(self, x: int, y: int) -> tuple[bool, str | None]:
         """Move to the relative offset (x, y). Returns (success, reason_or_none).

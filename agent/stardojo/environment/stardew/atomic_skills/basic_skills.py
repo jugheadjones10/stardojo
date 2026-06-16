@@ -40,7 +40,10 @@ def move(x, y):
           e.g. target_impassable:Stone, target_impassable:Twig, target_impassable:Weeds,
           target_impassable:Tree, target_impassable:LargeStump, target_impassable:LargeLog,
           target_impassable:Boulder.
-        - menu_open: a menu was open so movement did not start.
+        - menu_open: a menu/dialog was open so movement did not start. Dismiss it first.
+        - warped:<location>: pathing crossed a warp tile (e.g. a door) and you teleported to
+          <location> instead of reaching the target. Re-observe; you are no longer on the same
+          map, so previous relative coordinates no longer apply.
         - no_response: the game did not respond (timeout / connection issue).
         - unknown: failed for an unclassified reason.
 
