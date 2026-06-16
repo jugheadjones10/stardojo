@@ -181,52 +181,6 @@ class StarDojoLLM(StarDojo):
             except:
                 return s
 
-    def __generate_tile_info(self, tile):
-
-        new_tile = []
-
-        if "object" in tile.keys():
-            new_tile.extend(tile['object'])
-
-        if 'exit to other scene (go to this tile and you will move to other scene)' in tile.keys():
-            new_tile.append(
-                f"exit: {tile['exit to other scene (go to this tile and you will move to other scene)']}"
-            )
-        if 'npc on this tile' in tile.keys():
-            new_tile.append(
-                f"npc: {tile['npc on this tile']}"
-            )
-
-        if len(new_tile) == 0:
-            new_tile = ["empty"]
-
-        return new_tile
-
-    def __tile_postprocess(self, tiles):
-
-        new_tiles = {}
-
-        for tile in tiles:
-
-            if 'tile_properties' in tile.keys():
-                new_tiles[f"{tile['position']}({tile['tile_properties']})"] = self.__generate_tile_info(tile)
-            else:
-                new_tiles[f"{tile['position']}"] = self.__generate_tile_info(tile)
-
-        string = ""
-
-        for tile in new_tiles.keys():
-            string += f"{tile}: "
-            infos = []
-            for info in new_tiles[tile]:
-                   infos.append(str(info))
-
-            string += ", ".join(infos) #
-
-            string += "\n"
-
-        return string
-
     def _tile_info_preprocess(self, obs : dict):
         surroundings = obs['surroundingsdata']
         center_postion = obs['player']['position']  # [x_c, y_c]
@@ -271,27 +225,29 @@ class StarDojoLLM(StarDojo):
             if tile['tile_properties'] != '':
                 new_tile['tile_properties'] = tile['tile_properties']
 
-            new_surroundings.append((new_tile))
+            new_surroundings.append(new_tile)
 
-        obs['surroundings'] = self.__tile_postprocess(new_surroundings) # update
+        # Keep surroundings as structured tiles (list of dicts) so the canonical observation
+        # is clean JSON; the prompt renderer json.dumps's it. (Previously flattened to a
+        # bespoke string via __tile_postprocess, which has been removed.)
+        obs['surroundings'] = new_surroundings
         obs.pop('surroundingsdata')
 
         return obs
 
     def _process_index(self, obs :dict):
-        # Flatten inventory dicts into slot-indexed strings, e.g.
-        #   [{"name": "Axe", "quantity": 1}, {"name": "Parsnip", "quantity": 5}, {"name": None, "quantity": None}]
-        # -> ["slot_index 0: Axe (quantity: 1)", "slot_index 1: Parsnip (quantity: 5)", "slot_index 2: No item"]
+        # Normalize inventory into structured slot dicts so the canonical observation is
+        # clean JSON, e.g.
+        #   [{"name": "Axe", "quantity": 1}, {"name": None, "quantity": None}]
+        # -> [{"slot_index": 0, "name": "Axe", "quantity": 1},
+        #     {"slot_index": 1, "name": None, "quantity": None}]
+        # An empty slot is name=None, quantity=None.
         inventory = obs['inventory']
         new_inventory = []
         for i, item in enumerate(inventory):
             name = item['name'] if 'name' in item else item['Name']
             quantity = item['quantity'] if 'quantity' in item else item['Quantity']
-            if quantity != None:
-                new_item = f"slot_index {i}: {name} (quantity: {quantity})"
-            else:
-                new_item = f"slot_index {i}: No item"
-            new_inventory.append(new_item)
+            new_inventory.append({"slot_index": i, "name": name, "quantity": quantity})
 
         obs['inventory'] = new_inventory
 
@@ -330,6 +286,9 @@ class StarDojoLLM(StarDojo):
         obs = self._tile_info_preprocess(obs)
         obs = self._process_index(obs)
         obs = self._process_time(obs)
+        # The decoded screenshot is a numpy array (not JSON-serializable) and images reach
+        # the model via image_paths, so it has no place in the processed/LLM-facing obs.
+        obs.pop('screenshot', None)
         # XX Date XX time
         return obs
 
