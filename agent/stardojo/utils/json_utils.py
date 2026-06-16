@@ -1,4 +1,5 @@
 import json
+import ast
 import re
 from typing import Optional, Tuple, Dict
 from collections import OrderedDict
@@ -114,7 +115,28 @@ def _is_line_key_candidate(line: str) -> Tuple[bool, Optional[str]]:
         likely_key = line[post_num_idx:-1].strip()
         result = not contains_punctuation(likely_key)
 
+        # "Hypothesis N:" lines are prose inside the Reflection section (the one-shot reflection
+        # format enumerates hypotheses), not new top-level sections. Without this they'd be
+        # parsed as `hypothesis_1`/`hypothesis_2` keys, splitting the reflection blob and leaving
+        # `reflection` empty.
+        if result and re.match(r'^hypothesis\s+\d+$', likely_key, re.IGNORECASE):
+            result = False
+
     return result, likely_key
+
+
+def _parse_action_calls(actions_text: str) -> list[str]:
+    actions_text = actions_text.replace('```python', '').replace('```', '').strip()
+    if not actions_text:
+        return []
+
+    module = ast.parse(actions_text, mode="exec")
+    actions = []
+    for stmt in module.body:
+        if not (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call)):
+            raise ValueError("Actions must contain only top-level function calls.")
+        actions.append(ast.unparse(stmt.value))
+    return actions
 
 
 ### Parses the semi-formatted text from model response
@@ -194,15 +216,7 @@ def parse_semi_formatted_text(text):
         result_dict[current_key] = '\n'.join(current_value).strip()
 
     if "actions" in result_dict:
-        actions = result_dict["actions"]
-        actions = actions.replace('```python', '').replace('```', '')
-        actions = actions.split('\n')
-
-        actions = [action.strip() for action in actions if action.strip()]
-
-        actions = [action.split('#')[0] if "#" in action else action for action in actions]
-
-        result_dict["actions"] = actions
+        result_dict["actions"] = _parse_action_calls(result_dict["actions"])
 
     if "success" in result_dict:
         result_dict["success"] = result_dict["success"].lower() == "true"

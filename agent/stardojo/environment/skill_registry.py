@@ -237,62 +237,48 @@ class SkillRegistry():
             "other_params": [..., ...] //Unlabeled paramaters 
         }
         '''
-        pattern = re.compile(r'(\w+)\((.*?)\)')
+        call_text = input_string.strip().replace("=false", "=False").replace("=true", "=True")
+        try:
+            parsed_call = ast.parse(call_text, mode='eval')
+        except SyntaxError:
+            raise ValueError("Invalid function call/arg format to parse.")
 
-        match = pattern.match(input_string)
-
-        if match:
-            function_name = match.group(1)
-            raw_arguments = match.group(2)
-
-            # To avoid simple errors based on faulty model output
-            if raw_arguments is not None and len(raw_arguments) > 0:
-                raw_arguments = raw_arguments.replace("=false", "=False").replace("=true", "=True")
-
-            try:
-                parsed_arguments = ast.parse(f"fake_func({raw_arguments})", mode='eval')
-            except SyntaxError:
-                raise ValueError("Invalid function call/arg format to parse.")
-
-            arguments = {}
-            positional = []
-            # triverse ast
-            call_node = parsed_arguments.body
-            if not isinstance(call_node, ast.Call):
-                raise ValueError("Parsed arguments do not form a function call.")
-            
-            for arg in call_node.args:
-                try:
-                    positional.append(ast.literal_eval(arg))
-                except ValueError:
-                    raise ValueError(f"Unable to evaluate positional argument: {ast.dump(arg)}")
-
-            
-            for keyword in call_node.keywords:
-                try:
-                    arguments[keyword.arg] = ast.literal_eval(keyword.value)
-                except ValueError:
-                    raise ValueError(f"Unable to evaluate keyword argument '{keyword.arg}': {ast.dump(keyword.value)}")
-                    
-            arguments["other_params"] = positional
-
-            if len(raw_arguments) > 0 and len(arguments.keys()) == 0 and not positional:
-                raise ValueError("Call arguments not properly parsed!")
-
-            return function_name, arguments
-
-        else:
+        call_node = parsed_call.body
+        if not isinstance(call_node, ast.Call) or not isinstance(call_node.func, ast.Name):
             raise ValueError("Invalid function call format string.")
+
+        function_name = call_node.func.id
+        arguments = {}
+        positional = []
+
+        for arg in call_node.args:
+            try:
+                positional.append(ast.literal_eval(arg))
+            except ValueError:
+                raise ValueError(f"Unable to evaluate positional argument: {ast.dump(arg)}")
+
+        for keyword in call_node.keywords:
+            if keyword.arg is None:
+                raise ValueError("Expanded keyword arguments are not supported.")
+            try:
+                arguments[keyword.arg] = ast.literal_eval(keyword.value)
+            except ValueError:
+                raise ValueError(f"Unable to evaluate keyword argument '{keyword.arg}': {ast.dump(keyword.value)}")
+
+        arguments["other_params"] = positional
+        return function_name, arguments
 
 
     def convert_code_to_skill_info(self, skill_code: str):
         tree = ast.parse(skill_code)
         function_name = None
         arguments = {}
-        # TODO: This is a very naive way to get the function name. We should improve this.
-        for node in ast.walk(tree):
+        # Generated skills may define nested helper functions; the registered skill is the
+        # outer/top-level function, not the last helper encountered by ast.walk().
+        for node in tree.body:
             if isinstance(node, ast.FunctionDef):
                 function_name = node.name
+                break
         return function_name, arguments
 
 
@@ -337,7 +323,15 @@ class SkillRegistry():
         else:
             res =  None
 
-        if skill_library_with_code and res is not None:
+        # Only reveal source for LLM-generated programs, not the built-in primitives.
+        # Primitives (registered via @register_skill) live in skill_registered; their
+        # bodies call the module global `actionproxy`, which is NOT in the generated-
+        # skill exec namespace. Showing that source led the LLM to mimic
+        # `actionproxy.<x>(...)` in new programs, which then failed with
+        # "name 'actionproxy' is not defined". Generated programs are only in self.skills,
+        # so absence from skill_registered marks a skill as generated.
+        is_generated = skill_name not in self.skill_registered
+        if skill_library_with_code and res is not None and is_generated:
             res["code"] = skill_code
 
         return res
@@ -423,9 +417,14 @@ class SkillRegistry():
             skill_name, _ = self.convert_code_to_skill_info(skill_code)
             replaced_name = skill_name.lower()
 
-            # To make sure the skills in .py files will not be overwritten.
-            # The skills not in .py files can still be overwritten.
-            if replaced_name in self.skills.keys():
+            # Built-in primitives (registered from the .py scripts and tracked in
+            # skill_registered) must never be overwritten by generated code, so a generated
+            # skill that collides with a primitive's name is given a distinct "_generated"
+            # name instead. A generated skill that collides with another *generated* skill is
+            # left untouched here so the overwrite path below can refine it in place (replace
+            # its source under the same name) - that is what lets the agent improve a skill it
+            # authored on an earlier step.
+            if replaced_name in getattr(self, "skill_registered", {}):
                 replaced_name = replaced_name+'_generated'
 
             return skill_code.replace(skill_name, replaced_name)
