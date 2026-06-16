@@ -990,6 +990,8 @@ harness restores a pristine template on every run. In
 
 ### Fix A — flip the flag in the template saves (no rebuild)
 
+> **Changelog & editing workflow:** see [`env/tasks/saves/README.md`](../../env/tasks/saves/README.md).
+
 Edit the source saves the harness copies in, so every run loads with the option already off.
 Each `save_*/<name>/<name>` file is single-line XML with exactly one occurrence:
 

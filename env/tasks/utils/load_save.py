@@ -6,6 +6,7 @@ import time
 from .init_task import InitTaskProxy
 
 SAVE_SOURCE = "tasks/saves"
+# Template save layout and documented XML edits: env/tasks/saves/README.md
 
 
 def get_save_path() -> str:
