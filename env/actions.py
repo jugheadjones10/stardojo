@@ -18,6 +18,29 @@ crafting_recipes_path = os.path.join(base_dir, 'game_data/CraftingRecipes.json')
 _crafting_recipes = json.load(open(crafting_recipes_path))
 mmap_size = 4 * 1024 * 1024  # 8MB
 
+# Per-primitive perf log. Each RPC round-trip in _post_message appends one JSON line
+# {action, ts, connect_ms, total_ms}; cli/analyze_perf.py consumes the file. The destination is
+# resolved at run start by set_perf_log_path (defaults to the per-run dir, see llm_env). Setting
+# the STARDOJO_PERF_LOG env var overrides that default and wins. When neither is set (e.g. a bare
+# env import outside a run) it stays None and recording is a no-op.
+_PERF_LOG = os.environ.get("STARDOJO_PERF_LOG")
+
+
+def set_perf_log_path(path: str) -> None:
+    """Point the perf log at ``path`` unless STARDOJO_PERF_LOG was set explicitly (the env var
+    always wins). Called once per run after the per-run work_dir is known."""
+    global _PERF_LOG
+    if os.environ.get("STARDOJO_PERF_LOG"):
+        return
+    _PERF_LOG = path
+
+
+def _perf_record(rec: dict) -> None:
+    if not _PERF_LOG:
+        return
+    with open(_PERF_LOG, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec) + "\n")
+
 
 
 class CaseInsensitiveDict(dict):
@@ -117,6 +140,9 @@ class ActionProxy:
 
         client_socket = None
         start_time = time.time()
+        start_perf = time.perf_counter()
+        action = message.split("%", 1)[0]
+        t_conn = None
         try:
             host = '127.0.0.1'
             port = self.port
@@ -143,6 +169,7 @@ class ActionProxy:
                 result = client_socket.connect_ex((host, port)) 
                 reconnect_time += 1
           
+            t_conn = time.perf_counter()
             client_socket.sendall(message.encode('utf-8'))
             is_observe = "observe" in message and "observe_v2" not in message
 
@@ -183,6 +210,13 @@ class ActionProxy:
             if client_socket:
                 client_socket.close()
             end_time = time.time()
+            end_perf = time.perf_counter()
+            _perf_record({
+                "action": action,
+                "ts": time.time(),
+                "connect_ms": (t_conn - start_perf) * 1000 if t_conn is not None else None,
+                "total_ms": (end_perf - start_perf) * 1000,
+            })
             # print("running time for function ", message, " is ", end_time - start_time)
 
     def wait_for_server(self):

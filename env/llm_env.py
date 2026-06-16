@@ -402,6 +402,13 @@ def run_stardojo(
     config.set_work_dir_base(run_id)
     logging.info(f"Run output directory: {config.work_dir}")
 
+    # Default the per-primitive perf log into this run's directory so it is always captured
+    # without setting STARDOJO_PERF_LOG by hand; the env var, if set, still overrides this.
+    # work_dir already exists (set_work_dir_base mkdir's it). actions is the same top-level
+    # module stardew_env's live ActionProxy uses, so this targets the _PERF_LOG it reads.
+    import actions
+    actions.set_perf_log_path(os.path.join(config.work_dir, "perf.jsonl"))
+
     if task.difficulty == "easy":
         config.max_turn_count = 30
     elif task.difficulty == "medium":
