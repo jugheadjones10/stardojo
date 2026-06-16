@@ -11,7 +11,41 @@ PORT = 10783
 config = Config()
 logger = Logger()
 io_env = IOEnvironment()
-actionproxy = None 
+actionproxy = None
+obs_provider = None  # zero-arg callable injected by SkillExecutor; returns processed obs dict
+log_sink = None      # callable(message, level, fields) injected by SkillExecutor; persists a note
+
+
+@register_skill("observe")
+def observe():
+    """
+    Return the current observation dict - the exact same structure shown to you under
+    "Current observation (JSON)" in the prompt. Call template: observe()
+
+    Use it inside a program to read live game state and drive loops/conditionals; re-call
+    it after actions that change the world. Observe deliberately between actions rather
+    than in a tight busy loop.
+    """
+    return obs_provider()
+
+
+@register_skill("log")
+def log(message, level="info", **fields):
+    """
+    Record a structured note about the current execution so it is fed back to you on later
+    steps. Use it for anomalies, unknown-unknowns, unexpected branches, or any value worth
+    remembering. Call template: log(message=..., level=..., <extra keyed fields>)
+    For example:
+        - call log("could not reach the target stone") to record a plain note
+        - call log("blocked by obstacle", level="warn", tile=[3, 4], blocker="Boulder") to record a note with extra fields
+        - call log({"event": "harvested", "crop": "parsnip", "count": 3}) to record a structured object
+
+    Parameters:
+     - message: The note to record. A string, or any JSON-serializable object such as a dict.
+     - level: A short severity or category string such as "info", "warn", or "anomaly".
+     - fields: Any additional keyword arguments; each is stored verbatim as a JSON field.
+    """
+    return log_sink(message, level, fields)
 
 
 @register_skill("move")
@@ -336,6 +370,8 @@ def menu(option, menu_name):
 
 __all__ = [
     "move",
+    "observe",
+    "log",
     "craft",
     "use",
     "choose_item",

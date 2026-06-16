@@ -15,17 +15,37 @@ from env.tasks.base import *
 from env.tasks.utils import load_task
 from env.tasks.utils.init_task import InitTaskProxy
 from env.obs_profiles import filter_obs_for_task
+from stardojo import constants
 import argparse
 
-from typing import Any
+from typing import Any, Callable, Optional
+
+# Keys present in the processed obs that are transport/rendering artifacts rather than game
+# state. They are excluded from the canonical LLM-facing observation (the one rendered as
+# <$observation$> in the prompt and returned by observe()). The agent's run_planning strips
+# the same set when building the observation, so the two stay identical. (The screenshot
+# numpy array is removed earlier, in StarDojoLLM._process_obs.)
+OBSERVATION_TRANSPORT_KEYS = ("image_paths",)
+
 
 class SkillExecutor:
     def __init__(
         self,
         actionproxy: Any,
+        obs_provider: Optional[Callable[[], dict]] = None,
+        log_sink: Optional[Callable[..., None]] = None,
+        trace_sink: Optional[Callable[[dict], None]] = None,
         module_name: str = "stardojo.environment.stardew.atomic_skills.basic_skills",
     ) -> None:
         self.actionproxy = actionproxy
+        # Stored under a leading underscore so _build_execution_namespace (which skips
+        # "_"-prefixed names) does not expose the raw provider/sink in generated programs;
+        # only the `observe` / `log` skills should be reachable there.
+        self._obs_provider = obs_provider
+        self._log_sink = log_sink
+        # trace_sink(entry: dict) records one execution-trace entry per primitive call made
+        # from inside a running program. None disables tracing (e.g. the offline harness).
+        self._trace_sink = trace_sink
         self.module_name = module_name
         self._load_skills()
 
@@ -54,14 +74,53 @@ class SkillExecutor:
 
         
         setattr(skill_module, 'actionproxy', self.actionproxy)
+        setattr(skill_module, 'obs_provider', self._obs_provider)
+        setattr(skill_module, 'log_sink', self._log_sink)
 
-       
+        # Only the module's registered skills (its __all__) are wrapped for tracing; the
+        # module also exposes imported helpers/classes (e.g. Config, ActionProxy) that a
+        # generated program must never see traced. Falls back to no wrapping when __all__ is
+        # absent or tracing is disabled.
+        skill_names = set(getattr(skill_module, "__all__", []) or [])
         for func_name in dir(skill_module):
             func = getattr(skill_module, func_name)
            
             if callable(func) and not func_name.startswith("__"):
-                
+                if (self._trace_sink is not None
+                        and func_name in skill_names
+                        and func_name not in self._UNTRACED_SKILLS):
+                    func = self._traced(func_name, func)
                 setattr(self, func_name, func)
+
+    # Skills excluded from execution tracing. observe() fires constantly inside loops and its
+    # result is the whole game-state dict (useless to record verbatim, noisy as a marker); the
+    # program is told to log() the slice of state it cares about, so log notes proxy observe.
+    _UNTRACED_SKILLS = frozenset({"observe"})
+
+    def _traced(self, name: str, func: Callable) -> Callable:
+        """Wrap a skill so every call appends one ordered execution-trace entry (call + result,
+        or call + error on a raised primitive) before propagating normally."""
+        def wrapper(*args, **kwargs):
+            entry = {"skill": name, "args": list(args), "kwargs": dict(kwargs)}
+            try:
+                result = func(*args, **kwargs)
+            except Exception as e:
+                entry["error"] = f"{type(e).__name__}: {e}"
+                self._emit_trace(entry)
+                raise
+            entry["result"] = result
+            self._emit_trace(entry)
+            return result
+        return wrapper
+
+    def _emit_trace(self, entry: dict) -> None:
+        # Tracing must never break a running program: swallow any sink failure.
+        if self._trace_sink is None:
+            return
+        try:
+            self._trace_sink(entry)
+        except Exception:
+            pass
 
 
 class StarDojoLLM(StarDojo):
@@ -87,7 +146,20 @@ class StarDojoLLM(StarDojo):
         # Canonical task type used to pick the prompt-facing observation whitelist.
         self.task_type = task.task_type if task is not None else None
         self.needs_pausing = needs_pausing
-        self.skill_executer = SkillExecutor(actionproxy=self.action_proxy)
+        self.skill_executer = SkillExecutor(
+            actionproxy=self.action_proxy,
+            obs_provider=self._get_llm_observation,
+            # Read self.step_num at call time so each logged note is attributed to the
+            # planning step whose program is currently executing.
+            log_sink=lambda message, level, fields: self.agent._record_program_log(
+                self.step_num, message, level, fields
+            ),
+            # Same attribution: the trace of the program running this step is keyed to
+            # self.step_num so the next planning step can feed back the previous execution.
+            trace_sink=lambda entry: self.agent._record_execution_trace(
+                self.step_num, entry
+            ),
+        )
         self.last_action = None
         self.image_obs = image_obs
         self.step_num = 0
@@ -272,15 +344,28 @@ class StarDojoLLM(StarDojo):
         obs = self._process_obs(obs)
         return filter_obs_for_task(obs, self.task_type, config.obs_filtering_enabled)
 
-    def _append_step_record(self, step_num, clip_file, start_frame_id, end_frame_id, exec_start, exec_end, action_timings=None):
+    def _get_llm_observation(self) -> dict:
+        """The single canonical, JSON-serializable observation dict.
+
+        This is exactly what the observe() primitive returns AND (shape-wise) what is
+        rendered into the prompt as <$observation$>, so the agent knows the precise shape it
+        will get back at runtime. It is sourced from the lightweight, screenshot-less fetch
+        (observe_v2_light) so an in-program observe() does not pay the screenshot
+        serialize/transfer cost; processing/filtering matches _get_processed_obs, and
+        transport-only keys (image_paths) are dropped (the screenshot never exists here).
+        """
+        obs = self._get_state_obs()
+        obs['action'] = self.last_action
+        obs = self._process_obs(obs)  # tile/inventory/time; pop('screenshot') is a no-op here
+        obs = filter_obs_for_task(obs, self.task_type, config.obs_filtering_enabled)
+        return {k: v for k, v in obs.items() if k not in OBSERVATION_TRANSPORT_KEYS}
+
+    def _append_step_record(self, step_num, clip_file, exec_start, exec_end, action_timings=None):
         record = {
             "step_num": step_num,
             "clip_file": clip_file,
-            "start_frame_id": start_frame_id,
-            "end_frame_id": end_frame_id,
-            "step_exec_start": exec_start,  # wall-clock epoch; used later for per-action seeks
+            "step_exec_start": exec_start,  # wall-clock epoch
             "step_exec_end": exec_end,
-            "fps": self.recorder.fps if self.recorder is not None else None,
             "action_timings": action_timings or [],   # per-action [{skill_name, exec_start, exec_end}]
         }
         path = os.path.join(config.work_dir, "steps.jsonl")

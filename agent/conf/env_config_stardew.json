@@ -16,6 +16,8 @@
         "skill_mode": "Basic",
         "skill_names_basic": [
             "move",
+            "observe",
+            "log",
             "use",
             "interact",
             "choose_item",
