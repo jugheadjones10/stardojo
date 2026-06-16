@@ -350,14 +350,22 @@ class StarDojo(gym.Env):
             'basic_knowledge': [
                 "1. Hoe is used to till the soil, Watering Can is used to water the soil, Pickaxe is used to break rocks, Axe is used to chop trees, Scythe is used to harvest crops.",
                 "2. When you want to go through a door, move in front of it by 1 tile, and interact towards it.",
-                "3. Please go to bed at night (after 18:00) even if your task is not yet complete!",
-                "4. Call interact(direction) with a box, a shipping bin or anything else. Call use(direction) to use an item or tool in your inventory.",
+                "3. To leave a building or change scene, read the top-level \"exits\" list (each entry has a target map and tile position) and move onto that tile - exits are warps you step onto, not objects you interact with.",
+                "4. Please go to bed at night (after 18:00) even if your task is not yet complete!",
+                "5. Call interact(direction) with a box, a shipping bin or anything else. Call use(direction) to use an item or tool in your inventory.",
                 #"5. You have to wait multiple days for harvest before you plant crops."
             ],
             "health": str(obs["Player"]["Health"]),
             "energy": str(obs["Player"]["Stamina"]),
+            # Persistent "exhausted" player flag (not the same as low energy). Advisory: the
+            # farmer can still act while exhausted but is slowed and should sleep soon.
+            "exhausted": obs["Player"]["Exhausted"],
             "money": str(obs["Player"]["Money"]),
             "location": obs["Player"]["Location"],
+            # [width, height] in tiles of the current location's map (valid tile coords are
+            # 0..width-1, 0..height-1). The mod always emits MetaData (ViewportSize is hard-
+            # indexed in _get_obs too), so trust the contract like every other field here.
+            "map_size": obs["MetaData"]["MapSize"],
             "position": obs["Player"]["Position"],
             "facing_direction": utils.get_direction_text(obs["Player"]["FacingDirection"]),
             "inventory": obs["Player"]["Inventory"],

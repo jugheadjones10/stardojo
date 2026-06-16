@@ -17,9 +17,9 @@ task type, or a pass-through type returns the obs unchanged.
 # run_planning(); dropping them would raise KeyError. They are mandatory.
 CORE_KEYS = frozenset({
     "basic_knowledge",
-    "location", "position", "facing_direction",
+    "location", "map_size", "position", "facing_direction",
     "time", "day", "season",
-    "health", "energy", "money",
+    "health", "energy", "money", "exhausted", "event_state",
     "inventory", "chosen_item", "current_menu",
     "surroundings",
     "image_paths",   # mandatory: read directly in run_planning
