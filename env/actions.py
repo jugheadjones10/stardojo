@@ -357,35 +357,6 @@ class ActionProxy:
         message = f"exit_menu"
         return self._parse_action_response(self._post_message(message))
 
-    def confirm_level_up(self, profession_choice: int = None) -> tuple[bool, str | None]:
-        """Press OK on the end-of-day level-up menu. Returns (success, reason_or_none).
-
-        profession_choice is the 1-based option to pick on a profession level (skill level
-        5 or 10), matching current_menu["responses"][i]["responsekey"]. It is ignored on a
-        regular level-up (which only has "OK"). None/0 lets the mod default to the first
-        option so a run never stalls.
-
-        The mod emits:
-          - "true"                      -> (True, None)   level confirmed
-          - "false%no_level_up_menu"    -> (False, "no_level_up_menu")
-          - "false%level_up_not_ready"  -> (False, "level_up_not_ready")
-        A None raw means no response (timeout / mod down) -> (False, "no_response").
-        """
-        choice = 0 if profession_choice is None else int(profession_choice)
-        raw = self._post_message(f"confirm_level_up%{choice}")
-        if raw is None:
-            return False, "no_response"
-        text = raw.strip()
-        if text == "true":
-            return True, None
-        if text.startswith("busy:"):
-            return False, text
-        head, sep, reason = text.partition("%")
-        reason = reason.strip()
-        if head == "false" and sep and reason:
-            return False, reason
-        raise ValueError(f"Unexpected confirm_level_up response from mod: {raw!r}")
-
     def use(self, direction: int) -> tuple[bool, str | None]:
         '''
         ### Usage
