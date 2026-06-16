@@ -448,7 +448,9 @@ def run_stardojo(
     llm_config_path: str = "./conf/openrouter_config.json",
     embed_config_path: str = "./conf/openrouter_config.json",
     surroundings_size: int = 3,
-    obs_filtering: bool = False
+    obs_filtering: bool = False,
+    reuse_from: str | None = None,
+    max_turn_count: int | None = None,
 ):
 
     logging.basicConfig(
@@ -461,6 +463,7 @@ def run_stardojo(
 
     config.checkpoint_interval = checkpoint_interval
     config.obs_filtering_enabled = obs_filtering
+    config.reuse_from = reuse_from   # consumed by StalleyAgent at step 0
 
     config.load_env_config(env_config_path)
 
@@ -484,6 +487,12 @@ def run_stardojo(
         config.max_turn_count = 50
     else:
         config.max_turn_count = 200
+
+    # CLI override: --max-turn-count caps the run at exactly that many executed steps. With
+    # --reuse-from <replay> --max-turn-count 1 this runs the saved program once with zero LLM
+    # calls (deterministic perf repro).
+    if max_turn_count is not None:
+        config.max_turn_count = max_turn_count
 
     # react_agent = PipelineRunner(
     #     llm_provider_config_path=llm_config_path,
@@ -549,8 +558,9 @@ def run_stardojo(
                 checkpoint_path = os.path.join(react_agent.checkpoint_path, f'checkpoint_{step:06d}.json')
                 # react_agent.memory.save(checkpoint_path)
 
-            if step > config.max_turn_count:
-                print('Max steps reached, exiting.')
+            # >= (not >) so a cap of N runs exactly N steps; --max-turn-count 1 -> one step.
+            if step >= config.max_turn_count:
+                print(f'Reached max_turn_count ({config.max_turn_count}), exiting.')
                 break
 
             if terminated:
@@ -589,6 +599,13 @@ if __name__ == "__main__":
     parser.add_argument("--embed_config_path", type=str, default="./conf/openrouter_config.json", help="Path to embedding config")
     parser.add_argument("--surroundings_size", type=int, default=3, help="Tile observation window half-width: N>=0 -> (2N+1)^2 patch, -1 -> full camera viewport")
     parser.add_argument("--obs_filtering", action="store_true", help="Trim prompt observation to the task type's whitelist")
+    parser.add_argument("--reuse-from", dest="reuse_from", type=str, default=None,
+                        help="Replay id (under replays/) or path to a replay.json. Its program + "
+                             "actions are injected as step 0's output, skipping that LLM call.")
+    parser.add_argument("--max-turn-count", dest="max_turn_count", type=int, default=None,
+                        help="Override the difficulty-based step cap. Stops after exactly this "
+                             "many executed steps. With --reuse-from <replay> --max-turn-count 1 "
+                             "this runs the saved program once with zero LLM calls (perf repro).")
 
     args = parser.parse_args()
 
@@ -605,5 +622,7 @@ if __name__ == "__main__":
         llm_config_path=args.llm_config_path,
         embed_config_path=args.embed_config_path,
         surroundings_size=args.surroundings_size,
-        obs_filtering=args.obs_filtering
+        obs_filtering=args.obs_filtering,
+        reuse_from=args.reuse_from,
+        max_turn_count=args.max_turn_count,
     )

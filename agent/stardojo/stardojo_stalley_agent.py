@@ -20,6 +20,10 @@ from log_processor import process_log_messages
 config = Config()
 logger = Logger()
 
+# get_project_root() returns the agent/ dir; replays/ lives at the REPO root (its parent),
+# matching where the viewer backend writes them (_REPO_ROOT / "replays").
+_REPLAYS_ROOT = os.path.join(os.path.dirname(get_project_root()), "replays")
+
 class StalleyAgent():
 
     def __init__(self,
