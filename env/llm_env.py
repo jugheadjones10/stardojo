@@ -332,6 +332,32 @@ class StarDojoLLM(StarDojo):
             f.write(json.dumps(record) + "\n")
             f.flush()  # flush per line so the file is complete/readable even if a run is interrupted
 
+    def _record_program_result(self, step_num, exec_info, completed):
+        """Persist the program's (success, reason) verdict for this step next to the
+        authoritative task-checker result, so the next planning step can detect when the
+        program's self-assessment was wrong (claimed done, but the task is not).
+
+        We trust the (bool, str) contract and do not coerce it; the whole thing is wrapped
+        best-effort so a malformed/absent return can never crash the step - at worst the
+        step goes unrecorded.
+        """
+        try:
+            recorder = getattr(self.agent, "_record_program_result", None)
+            if recorder is None:
+                return
+            if exec_info.get(constants.ERRORS):
+                recorder(step_num, success=False,
+                         reason=exec_info.get(constants.ERRORS_INFO, ""),
+                         task_completed=completed)
+                return
+            result = exec_info.get(constants.LAST_RESULT)
+            if result is None:
+                return  # nop / no program ran -> nothing to record
+            success, reason = result  # trust the (bool, str) contract
+            recorder(step_num, success=success, reason=reason, task_completed=completed)
+        except Exception as e:
+            logging.log(logging.WARNING, f"recording program result failed: {e}")
+
     def step(self, autoAction=None):
         obs = self._get_processed_obs()
         if self.needs_pausing:
@@ -390,11 +416,16 @@ class StarDojoLLM(StarDojo):
         }
         obs = self._get_obs()
         self.obs = obs
-        # observation, reward (not yet), terminated (not yet), truncated (not yet), info
         self.step_count += 1
-        
-        return self.obs, 0, self.task.evaluate(self.obs, self.task_proxy)['completed'], False, info
-        # return self.obs, 0, False, False, info
+
+        # Compute the authoritative task-checker verdict once, record the program's own
+        # (success, reason) verdict against it (so the next step can see a self-assessment
+        # mismatch), then return that verdict as `terminated`.
+        completed = self.task.evaluate(self.obs, self.task_proxy)['completed']
+        self._record_program_result(step_num, exec_info, completed)
+
+        # observation, reward (not yet), terminated, truncated (not yet), info
+        return self.obs, 0, completed, False, info
 
 
 def write_run_status(status, **fields):

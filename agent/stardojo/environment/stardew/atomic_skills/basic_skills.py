@@ -126,9 +126,15 @@ def craft(item):
 
     Parameters:
      - item: The name of the item to craft. A string
+
+    Returns:
+     - A pair (success, reason). (True, None) on success. On failure (False, reason),
+       where reason is "no_response" (timeout / mod unresponsive) or "busy:<state>" when
+       a blocking game event is in progress (e.g. busy:passing_out, busy:menu:LevelUpMenu,
+       busy:fading, busy:using_tool).
     """
     message = f"craft%{item}"
-    actionproxy._post_message(message)
+    return actionproxy._parse_action_response(actionproxy._post_message(message))
     
 # @register_skill("open_map")
 # def open_map():
@@ -162,6 +168,13 @@ def use(direction):
 
     Parameters:
      - direction: a string, up, right, down, and left.
+
+    Returns:
+     - A pair (success, reason). (True, None) on success. On failure (False, reason),
+       where reason is "no_response" (timeout / mod unresponsive) or "busy:<state>" when
+       a blocking game event is in progress (e.g. busy:passing_out, busy:menu:LevelUpMenu,
+       busy:fading, busy:using_tool). Treat busy:passing_out / busy:menu:* as a hard stop;
+       you may re-observe and retry on busy:fading / busy:using_tool.
     """
     direction_int = 0
     if direction == "up":
@@ -172,7 +185,7 @@ def use(direction):
         direction_int = 2
     elif direction == "left":
         direction_int = 3
-    actionproxy.use(direction_int)
+    return actionproxy.use(direction_int)
 
 
 @register_skill("choose_item")
@@ -184,8 +197,12 @@ def choose_item(slot_index):
 
     Parameters:
      - slot_index: The index of the inventory slot (0-35). This is an integer
+
+    Returns:
+     - A pair (success, reason). (True, None) on success; (False, reason) on failure,
+       where reason is "no_response" or "busy:<state>".
     """
-    actionproxy.choose_item(slot_index)
+    return actionproxy.choose_item(slot_index)
 
 
 # @register_skill("interact")
@@ -208,6 +225,13 @@ def interact(direction):
 
     Parameters:
      - direction: a string, up, right, down, and left.
+
+    Returns:
+     - A pair (success, reason). (True, None) on success. On failure (False, reason),
+       where reason is "no_response" (timeout / mod unresponsive) or "busy:<state>" when
+       a blocking game event is in progress (e.g. busy:passing_out, busy:menu:LevelUpMenu,
+       busy:fading, busy:using_tool). Treat busy:passing_out / busy:menu:* as a hard stop;
+       you may re-observe and retry on busy:fading / busy:using_tool.
     """
     direction_int = 0
     if direction == "up":
@@ -218,7 +242,7 @@ def interact(direction):
         direction_int = 2
     elif direction == "left":
         direction_int = 3
-    actionproxy.interact(direction_int)
+    return actionproxy.interact(direction_int)
 
 
 
@@ -238,13 +262,17 @@ def choose_option(option_index, quantity=None, direction=None):
      - option_index: The index of the option to choose. This is an integer. 0 to close the menu, 1 to continue the chat.
      - quantity: An optinal integer, the quantity of items to buy if interacting with a shop menu, default is None.
      - direction: A string, in, out, indicating the direction of the option, default is None. Sell or put to a box or a bin option is out, buy or take from a box or a bin option is in.
+
+    Returns:
+     - A pair (success, reason). (True, None) on success; (False, reason) on failure,
+       where reason is "no_response" or "busy:<state>".
     """
     direction_int = 0
     if direction == "in":
         direction_int = 0
     elif direction == "out":
         direction_int = 1
-    actionproxy.choose_option(option_index, quantity, direction_int)
+    return actionproxy.choose_option(option_index, quantity, direction_int)
 
 # @register_skill("sell_current_item")
 # def sell_current_item():
@@ -287,8 +315,12 @@ def attach_item(slot_index):
 
     Parameters:
      - slot_index: The index of the inventory slot (0-35). This is an integer
+
+    Returns:
+     - A pair (success, reason). (True, None) on success; (False, reason) on failure,
+       where reason is "no_response" or "busy:<state>".
     """
-    actionproxy.attach_item(slot_index=slot_index)
+    return actionproxy.attach_item(slot_index=slot_index)
 
 
 
@@ -345,12 +377,18 @@ def menu(option, menu_name):
     Parameters:
      - option: A string, open or close.
      - menu_name: A string, the name of the menu. The candidates for menu_name: map
+
+    Returns:
+     - A pair (success, reason). (True, None) on success; (False, reason) on failure,
+       where reason is "no_response" or "busy:<state>". Returns (False, "unknown_menu")
+       for an unrecognized open request.
     """
     if option == "close":
-        actionproxy.exit_menu()
+        return actionproxy.exit_menu()
     else:
         if menu_name == "map":
-            actionproxy.open_map()
+            return actionproxy.open_map()
+    return False, "unknown_menu"
 
 
 #@register_skill("navigate")

@@ -181,16 +181,23 @@ class GameManager:
 
                 _t0 = time.time()
                 skill_response = self.skill_registry.execute_skill(skill_name=skill_name, skill_params=skill_params, executer = executer)
+                # Capture the skill's finish before post_action_wait so the fixed per-step sleep is
+                # attributable separately: skill_ms = skill_end - exec_start, wait_ms = exec_end - skill_end.
+                _t_skill_end = time.time()
 
                 if config.is_game is False:
                     skill = skill + " # " + f"""{str(skill_response)}""" if skill_response else skill
 
                 exec_info[constants.EXECUTED_SKILLS].append(skill)
                 exec_info[constants.LAST_SKILL] = skill
+                # The program's return value (the (success, reason) contract) is the step's
+                # verdict. Last action wins when several are executed in sequence.
+                exec_info[constants.LAST_RESULT] = skill_response
 
                 self.post_action_wait()
                 logger.write(f"Finished executing skill: {skill} and wait.")
-                timings.append({"skill_name": skill_name, "exec_start": _t0, "exec_end": time.time()})
+                timings.append({"skill_name": skill_name, "exec_start": _t0,
+                                "skill_end": _t_skill_end, "exec_end": time.time()})
 
         except Exception as e:
             msg = f'Error executing skill {skill_name} with params {skill_params} (from actions: {actions}):\n{e}'

@@ -168,6 +168,7 @@ NONE_TARGET_OBJECT_OUTPUT = "null"
 EXEC_INFO = 'exec_info'
 EXECUTED_SKILLS = 'executed_skills'
 LAST_SKILL = 'last_skill'
+LAST_RESULT = 'last_result'
 ERRORS = 'errors'
 ERRORS_INFO = 'errors_info'
 

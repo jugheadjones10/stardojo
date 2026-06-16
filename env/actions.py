@@ -329,7 +329,7 @@ class ActionProxy:
         message = f"move_step%{direction}"
         self._post_message(message)
 
-    def craft(self, item_id: int) -> None:
+    def craft(self, item_id: int) -> tuple[bool, str | None]:
         '''
         ### Usage
         Craft an item based on its item ID.
@@ -340,24 +340,53 @@ class ActionProxy:
         crafting_dict = _crafting_recipes["content"]
         crafting_id = list(crafting_dict.keys())[item_id]
         message = f"craft%{crafting_id}"
-        self._post_message(message)
+        return self._parse_action_response(self._post_message(message))
 
-    def turn(self, direction: int) -> None:
+    def turn(self, direction: int) -> tuple[bool, str | None]:
         if direction<0 or direction>3:
             print("invalid direction for turning")
-            return
+            return False, "invalid_direction"
         message = f"turn%{direction}"
-        self._post_message(message)
+        return self._parse_action_response(self._post_message(message))
 
-    def open_map(self) -> None:
+    def open_map(self) -> tuple[bool, str | None]:
         message = f"open_map"
-        self._post_message(message)
+        return self._parse_action_response(self._post_message(message))
 
-    def exit_menu(self) -> None:
+    def exit_menu(self) -> tuple[bool, str | None]:
         message = f"exit_menu"
-        self._post_message(message)
-        
-    def use(self, direction: int) -> None:
+        return self._parse_action_response(self._post_message(message))
+
+    def confirm_level_up(self, profession_choice: int = None) -> tuple[bool, str | None]:
+        """Press OK on the end-of-day level-up menu. Returns (success, reason_or_none).
+
+        profession_choice is the 1-based option to pick on a profession level (skill level
+        5 or 10), matching current_menu["responses"][i]["responsekey"]. It is ignored on a
+        regular level-up (which only has "OK"). None/0 lets the mod default to the first
+        option so a run never stalls.
+
+        The mod emits:
+          - "true"                      -> (True, None)   level confirmed
+          - "false%no_level_up_menu"    -> (False, "no_level_up_menu")
+          - "false%level_up_not_ready"  -> (False, "level_up_not_ready")
+        A None raw means no response (timeout / mod down) -> (False, "no_response").
+        """
+        choice = 0 if profession_choice is None else int(profession_choice)
+        raw = self._post_message(f"confirm_level_up%{choice}")
+        if raw is None:
+            return False, "no_response"
+        text = raw.strip()
+        if text == "true":
+            return True, None
+        if text.startswith("busy:"):
+            return False, text
+        head, sep, reason = text.partition("%")
+        reason = reason.strip()
+        if head == "false" and sep and reason:
+            return False, reason
+        raise ValueError(f"Unexpected confirm_level_up response from mod: {raw!r}")
+
+    def use(self, direction: int) -> tuple[bool, str | None]:
         '''
         ### Usage
         Use an item from the inventory, specifying the direction of use.
@@ -368,17 +397,17 @@ class ActionProxy:
         '''
         self.turn(direction)
         message = f"use"
-        self._post_message(message)
+        return self._parse_action_response(self._post_message(message))
 
-    def choose_item(self, slot_index: int) -> None:
+    def choose_item(self, slot_index: int) -> tuple[bool, str | None]:
         message = f"choose_item%{slot_index}"
-        self._post_message(message)
+        return self._parse_action_response(self._post_message(message))
 
     # def interact(self) -> None:
     #     message = f"interact"
     #     self._post_message(message)
         
-    def interact(self, direction: int) -> None:
+    def interact(self, direction: int) -> tuple[bool, str | None]:
         '''
         ### Usage
         Use an item from the inventory, specifying the direction of use.
@@ -389,32 +418,41 @@ class ActionProxy:
         '''
         self.turn(direction)
         message = f"interact"
-        self._post_message(message)
+        return self._parse_action_response(self._post_message(message))
         
-    def choose_option(self, option_index: int, quantity: int = None, direction: int = None) -> None:
+    def choose_option(self, option_index: int, quantity: int = None, direction: int = None) -> tuple[bool, str | None]:
         if quantity is None:
             quantity = 0
         if direction is None:
             direction = 0
         message = f"choose_option%{option_index}%{quantity}%{direction}"
-        self._post_message(message)
+        return self._parse_action_response(self._post_message(message))
 
     def sell_current_item(self):
         message = "sell_current_item"
         self._post_message(message)
 
-    def attach_item(self, slot_index: int) -> None:
+    def attach_item(self, slot_index: int) -> tuple[bool, str | None]:
         message = f"attach%{slot_index}"
-        self._post_message(message)
+        return self._parse_action_response(self._post_message(message))
 
     def observe(self, surroundings_size: int = 3) -> str:
         message = f"observe_v2%{surroundings_size}"
         ret_str = self._post_message(message)
         return ret_str
 
-    def unattach_item(self) -> None:
+    def observe_light(self, surroundings_size: int = 3) -> str:
+        """State-only observation (no screenshot). Mirrors observe() but calls the mod's
+        observe_v2_light command, whose response omits the ScreenShot payload. The message
+        contains "observe_v2", so _post_message routes it over the socket (not mmap) with the
+        30s observe timeout, identical to observe()."""
+        message = f"observe_v2_light%{surroundings_size}"
+        ret_str = self._post_message(message)
+        return ret_str
+
+    def unattach_item(self) -> tuple[bool, str | None]:
         message = "unattach"
-        self._post_message(message)
+        return self._parse_action_response(self._post_message(message))
 
     def enter_load_menu(self) -> None:
         message = f"enter_load_menu"
@@ -435,7 +473,7 @@ class ActionProxy:
 
     def exit_menu(self):
         message = "exit_menu"
-        self._post_message(message)
+        return self._parse_action_response(self._post_message(message))
 
     def wait_game_start(self):
         message = "wait_game_start"
