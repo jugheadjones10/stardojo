@@ -316,10 +316,12 @@ class StarDojo(gym.Env):
         surroundings = obs["SurroundingsData"]
         info_list = []
         for info in surroundings:
+            # Replace seed_id with seed_name
             if info.get("crop_at_tile") is not None and info["crop_at_tile"] != "" and info["crop_at_tile"].get("seed_id") in _object_id_map:
                 info["crop_at_tile"]["seed_name"] = _object_id_map[info["crop_at_tile"]["seed_id"]]["Name"]
                 del info["crop_at_tile"]["seed_id"]
 
+            # Replace debris_id with debris_name
             if info.get("debris_at_tile") is not None and info["debris_at_tile"] != "" and info["debris_at_tile"].strip('(O)') in _object_id_map:
                 info["debris_at_tile"] = _object_id_map[info["debris_at_tile"].strip('(O)')]["Name"]
 
@@ -331,18 +333,29 @@ class StarDojo(gym.Env):
             info_list.append(info)
 
         crops = obs["Crops"]
+        # Replace crop_id with crop_name
         for i, crop in enumerate(crops):
             crop_id = crop.get("id")
             if crop_id in _object_id_map:
                 crop["id"] = _object_id_map[crop_id]["Name"]
 
-        original_exits = obs["Exits"]
-        exits = []
-        # for exit in original_exits:
-        #     exit_x = exit["position"]["X"]
-        #     exit_y = exit["position"]["Y"]
-        #     if exit_x >= 0 and exit_y >= 0:
-        #         exits.append(exit)
+        # Surface every warp the mod reports as a top-level exit. The mod builds this from
+        # Game1.currentLocation.warps with no spatial clamp, so it includes interior exit
+        # doors that sit on the map's bottom-boundary row (which the surroundings scan misses).
+        # The mod serializes Vector2 positions as a "x, y" string (Newtonsoft type converter),
+        # so parse it into absolute integer tile coords - consistent with top-level
+        # "position"/"map_size". The agent steps onto the tile (move) to trigger the transition.
+        def _parse_vec2(s):
+            x, y = s.split(",")
+            return [int(float(x)), int(float(y))]
+
+        exits = [
+            {
+                "target": exit["target"],
+                "position": _parse_vec2(exit["position"]),
+            }
+            for exit in obs["Exits"]
+        ]
 
 
         return_dict = obs
