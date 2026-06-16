@@ -229,28 +229,44 @@ class StarDojo(gym.Env):
             self.video_writer = None
 
     def _get_obs(self, is_rl = False) -> dict:
-        # update state
-        before = time.time()
-        obs_json = self.action_proxy.observe(self.surroundings_size)
-        after = time.time()
-        obs_json = json.loads(obs_json)
-        # decode RGBA map of screenshot
-        screen_shot_raw = obs_json['ScreenShot']
-        screen_shot_raw = base64.b64decode(screen_shot_raw)
-        viewport_x, viewport_y = obs_json['MetaData']['ViewportSize'][0], obs_json['MetaData']['ViewportSize'][1]
-        screen_shot_np = np.frombuffer(screen_shot_raw, dtype=np.uint8)
-        obs_json['ScreenShot'] = screen_shot_np.reshape(viewport_y, viewport_x, 4)
+        # When the agent plans without images (image_obs=False), skip the screenshot entirely:
+        # fetch the light (screenshot-less) observation so we don't capture, transfer (~11 MB
+        # base64) or decode a frame nobody reads. image_obs lives on the StarDojoLLM subclass;
+        # default to True so direct StarDojo/RL callers keep the screenshot path.
+        want_screenshot = getattr(self, "image_obs", True)
+
+        if want_screenshot:
+            obs_json = self.action_proxy.observe(self.surroundings_size)
+            obs_json = json.loads(obs_json)
+            # decode RGBA map of screenshot
+            screen_shot_raw = base64.b64decode(obs_json['ScreenShot'])
+            viewport_x, viewport_y = obs_json['MetaData']['ViewportSize'][0], obs_json['MetaData']['ViewportSize'][1]
+            screen_shot_np = np.frombuffer(screen_shot_raw, dtype=np.uint8)
+            obs_json['ScreenShot'] = screen_shot_np.reshape(viewport_y, viewport_x, 4)
+        else:
+            obs_json = self.action_proxy.observe_light(self.surroundings_size)
+            obs_json = json.loads(obs_json)
 
         # format player position
         obs_json['Player']['Position'] = [obs_json['Player']['Position']['X'], obs_json['Player']['Position']['Y']]
 
-        # preprocess the observation json
-        obs_json_processed = self.obs_preprocess(obs_json, 3, 3)
+        # preprocess the observation json (no media work when there is no screenshot)
+        obs_json_processed = self.obs_preprocess(obs_json, 3, 3, process_media=want_screenshot)
 
         if is_rl:
             return obs_json_processed, obs_json
         else:
             return obs_json_processed
+
+    def _get_state_obs(self) -> dict:
+        """Game state only (no screenshot). Used by the observe() primitive so that
+        in-program polling does not pay the screenshot serialize/transfer cost. The mod's
+        observe_v2_light response has ScreenShot = null, so there is nothing to decode."""
+        obs_json = self.action_proxy.observe_light(self.surroundings_size)
+        obs_json = json.loads(obs_json)
+        # format player position (same as _get_obs); no ScreenShot decode here.
+        obs_json['Player']['Position'] = [obs_json['Player']['Position']['X'], obs_json['Player']['Position']['Y']]
+        return self.obs_preprocess(obs_json, 3, 3, process_media=False)
 
     # Need to be deleted later
     def debug_get_obs(self) -> dict:
@@ -259,13 +275,14 @@ class StarDojo(gym.Env):
         obs_json = json.loads(obs_raw)
         return obs_json
 
-    def obs_preprocess(self, obs: dict, obs_size_x = 3, obs_size_y = 3) -> dict:
+    def obs_preprocess(self, obs: dict, obs_size_x = 3, obs_size_y = 3, process_media: bool = True) -> dict:
         '''
         ### Observation preprocesser
         - obs_x, y is the view range at x, y dirction (x - obs_size_x to x + obs_size_x), recommand 3 - 4
-        
+        - process_media: when False (state-only fetch, e.g. observe_v2_light), skip the
+          screenshot-dependent image save / video frame write. The obs has no ScreenShot then.
         '''
-        if self.image_save_path != None:
+        if process_media and self.image_save_path != None and obs.get('ScreenShot') is not None:
             os.makedirs(self.image_save_path, exist_ok=True)
 
             img_name = f"screenshot_{self.port}_{self.step_count}.jpeg"
@@ -284,7 +301,7 @@ class StarDojo(gym.Env):
                 img.save(img_path, 'JPEG')
         else:
             img_path = "" # No img_save_path
-        if self.output_video:
+        if process_media and self.output_video and obs.get('ScreenShot') is not None:
             rgb_image = obs['ScreenShot'][:, :, :3].astype(np.uint8)
             if self.video_writer is None:
                 h, w, _ = rgb_image.shape  
