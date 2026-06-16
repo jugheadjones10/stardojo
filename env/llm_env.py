@@ -378,24 +378,18 @@ class StarDojoLLM(StarDojo):
 
         # ----- record ONLY during action execution -----
         step_num = self.step_num
-        start_frame_id = None
-        clip_file = None
+        clip_file = f"step_{step_num:06d}.mp4"
         if self.recorder is not None:
-            self.recorder.resume_capture()
-            start_frame_id = self.recorder.get_current_frame_id()
+            clip_path = os.path.join(self.recorder.video_splits_dir, clip_file)
+            self.recorder.resume_capture(clip_path)
         step_exec_start = time.time()
 
         exec_info = self.agent.gm.execute_actions(action, self.skill_executer)
 
         step_exec_end = time.time()
         if self.recorder is not None:
-            end_frame_id = self.recorder.get_current_frame_id()
             self.recorder.pause_capture()
-            if start_frame_id is not None and end_frame_id > start_frame_id:
-                clip_path = self.recorder.get_video(start_frame_id, end_frame_id)
-                clip_file = os.path.basename(clip_path)
-            self.recorder.clear_frame_buffer()
-            self._append_step_record(step_num, clip_file, start_frame_id, end_frame_id,
+            self._append_step_record(step_num, clip_file,
                                      step_exec_start, step_exec_end, exec_info.get("action_timings", None))
         # ------------------------------------------------
 
@@ -512,7 +506,7 @@ def run_stardojo(
         image_save_path=image_save_path,
         agent=react_agent,
         needs_pausing=True,
-        image_obs=True,
+        image_obs=False,  # TEMP: symbolic-only planning to test perf (no screenshot in prompt)
         task=task,
         output_video=output_video,
         surroundings_size=surroundings_size
@@ -520,12 +514,17 @@ def run_stardojo(
 
     # Game must be running before we resolve the capture window. VideoRecordProvider
     # copies config.env_region at construction time, so set the region first.
-    config.set_capture_region()
-    logging.info(f"Capture region: {config.env_region}")
-
-    recorder = VideoRecordProvider()
-    recorder.start_capture()
-    stardojo_env.recorder = recorder
+    # Only run the screen-capture thread when video is actually requested: on macOS it grabs
+    # the game window via CGWindowListCreateImage during action execution, which competes with
+    # the game for the window server / GPU and visibly degrades in-game animation.
+    if output_video:
+        config.set_capture_region()
+        logging.info(f"Capture region: {config.env_region}")
+        recorder = VideoRecordProvider()
+        recorder.start_capture()
+        stardojo_env.recorder = recorder
+    else:
+        stardojo_env.recorder = None
 
     # Run-status metadata, reused for the terminal write in the finally below.
     run_meta = {
@@ -568,7 +567,8 @@ def run_stardojo(
         final_status = "error"
         run_meta["error"] = str(e)
     finally:
-        recorder.finish_capture()
+        if stardojo_env.recorder is not None:
+            stardojo_env.recorder.finish_capture()
         react_agent.pipeline_shutdown()
         stardojo_env.exit()
         write_run_status(final_status, **run_meta, ended_at=time.time())
