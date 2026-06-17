@@ -9,13 +9,14 @@ class TaskBase(ABC):
     task_type: str = None
 
     def __init__(self, llm_description: str, object: str, quantity: int, tool: str, save: str, init_commands: list,
-                 evaluator: str, difficulty: str):
+                 evaluator: str, difficulty: str, instructions: str = None):
         self.current_quantity = 0
         self.quantity_change = 0
         self.check_list = []
         self.last_count = 0
         self.last_obs = None
         self.llm_description = llm_description
+        self.instructions = instructions
         self.object = object
         self.quantity = quantity
         self.tool = tool
@@ -24,6 +25,11 @@ class TaskBase(ABC):
         self.evaluator = evaluator
         self.difficulty = difficulty
         # self.init_task()
+
+    @property
+    def description_for_llm(self) -> str:
+        """Natural-language task brief for prompts; falls back to the YAML key."""
+        return self.instructions if self.instructions else self.llm_description
 
     def init_task(self, proxy):
         load_save.load_save(proxy, self.save, self.init_commands)

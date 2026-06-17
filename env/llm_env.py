@@ -504,7 +504,7 @@ def run_stardojo(
     react_agent = StalleyAgent(
         llm_provider_config_path=llm_config_path,
         embed_provider_config_path=embed_config_path,
-        task_description=task.llm_description,
+        task_description=task.description_for_llm,
     )
     atexit.register(exit_cleanup, react_agent)
 

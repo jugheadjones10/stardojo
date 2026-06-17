@@ -30,19 +30,20 @@ def load_task(type: str, id: int) -> base.TaskBase:
     evaluator = task_value["evaluator"]
     difficulty = task_value["difficulty"]
     init_commands = task_value["init_commands"]
+    instructions = task_value.get("instructions")
 
     task = None
     if type == "farming" or type == "farming_lite":
-        task = farming.Farming(llm_description, object, quantity, tool, save, init_commands, evaluator, difficulty)
+        task = farming.Farming(llm_description, object, quantity, tool, save, init_commands, evaluator, difficulty, instructions)
     elif type == "exploration" or type == "exploration_lite":
-        task = exploration.Exploration(llm_description, object, quantity, tool, save, init_commands, evaluator, difficulty)
+        task = exploration.Exploration(llm_description, object, quantity, tool, save, init_commands, evaluator, difficulty, instructions)
     elif type == "social" or type == "social_lite":
-        task = social.Social(llm_description, object, quantity, tool, save, init_commands, evaluator, difficulty)
+        task = social.Social(llm_description, object, quantity, tool, save, init_commands, evaluator, difficulty, instructions)
     elif type == "crafting" or type == "crafting_lite":
-        task = crafting.Crafting(llm_description, object, quantity, tool, save, init_commands, evaluator, difficulty)
+        task = crafting.Crafting(llm_description, object, quantity, tool, save, init_commands, evaluator, difficulty, instructions)
     elif type == "combat" or type == "combating_lite":
-        task = combat.Combat(llm_description, object, quantity, tool, save, init_commands, evaluator, difficulty)
+        task = combat.Combat(llm_description, object, quantity, tool, save, init_commands, evaluator, difficulty, instructions)
     elif type == "open":
-        task = open_tasks.Open(llm_description, object, quantity, tool, save, init_commands, evaluator, difficulty)
+        task = open_tasks.Open(llm_description, object, quantity, tool, save, init_commands, evaluator, difficulty, instructions)
 
     return task
