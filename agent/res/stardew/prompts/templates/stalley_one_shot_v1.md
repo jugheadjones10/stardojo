@@ -13,7 +13,7 @@ Current observation (JSON). This is the live game state. It is the exact dict th
 <$observation$>
 
 Notes on observation:
-- Coordinates in "surroundings" are relative to your current position; the move primitive also takes relative coordinates. 
+- Coordinates in "surroundings" are relative to your current position; `move(x, y)` also takes relative coordinates. Use `move_absolute(x, y)` only for absolute tile coordinates in the current location.
 - "map_size" is [width, height] in tiles of the current location.
 - "current_menu" has a "type" field naming any open menu (e.g. "LevelUpMenu", "SaveGameMenu", "ShopMenu", or "No Menu" when none). A blocking menu means most actions will not take effect until it is dismissed.
 - "event_state" reports transient non-interactive states: "passing_out" (the player is being force-slept from exhaustion), "fade_to_black" (a screen transition), "event_up" (a scripted cutscene), and "using_tool" (a tool/weapon animation in progress). While any of these is true, action primitives may not take effect.
@@ -52,7 +52,7 @@ If this is the first step, you should write a program from scratch. Follow these
 - The Program block must contain ONLY the function definition (plus any imports it needs). Do NOT call or invoke the function, and do NOT add any other top-level code in the Program block - the single invocation of the program goes in the Actions block, not here.
 - Make sure to avoid infinite loops. If too many actions are taken with no change in relevant obs, any loops must be broken.
 - Do not let the player pass out from exhaustion. The observation includes `energy` and `exhausted`. Re-read them via `observe()` as you act to track how far the player is from passing out. To prevent from passing out, return to the player's home and sleep.
-- Action primitives return a `(success, reason)` pair (e.g. `ok, reason = use("up")`). On failure `success` is False and `reason` is a short code. Two important failure codes: `"no_response"` (the game did not reply - a timeout) and `"busy:<state>"` (a blocking game event is in progress, e.g. `busy:passing_out`, `busy:menu:LevelUpMenu`, `busy:fading`, `busy:using_tool`).
+- Action primitives are fire-and-forget and return `None`. When an action is intended to change the game state, call `observe()` afterward and use an assertion or explicit state check to verify the required effect.
 
 If this is not the first step, use your reflection to refine the program so that it is able to complete the task.
 

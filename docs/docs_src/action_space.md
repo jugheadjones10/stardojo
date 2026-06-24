@@ -1,17 +1,29 @@
 
 The action space in StarDojo defines the actions agent can perform within the Stardew Valley environment. Each action corresponds to a registered skill function and supports a clear call template and parameter specification.
 
+Atomic actions are fire-and-forget and return `None`; they don't report whether the requested game effect occurred. Call `observe()` and check the relevant postcondition when an action's effect matters.
+
 Below is a list of available actions:
 
 ---
 
 ### 🔄 `move(x, y)`
 
-Move to the tile at position `(x, y)`.
+Move to the tile at relative offset `(x, y)` from the current player position.
 
 - **Parameters**:
-  - `x` (int): X-coordinate of the destination.
-  - `y` (int): Y-coordinate of the destination.
+  - `x` (int): Relative X offset of the destination.
+  - `y` (int): Relative Y offset of the destination.
+
+---
+
+### 🔄 `move_absolute(x, y)`
+
+Move to the absolute tile position `(x, y)` in the current location.
+
+- **Parameters**:
+  - `x` (int): Absolute X-coordinate of the destination tile.
+  - `y` (int): Absolute Y-coordinate of the destination tile.
 
 ---
 

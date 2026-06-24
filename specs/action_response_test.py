@@ -1,17 +1,16 @@
-"""Tests for non-move action primitives surfacing (success, reason).
+"""Tests for the upstream-style action response contract.
 
-The mod's bounded waitForReady replies "busy:<reason>" when the game is in a blocking,
-non-interactive state (pass-out, end-of-day save, level-up, fade, tool animation). A None
-reply means the socket produced nothing usable (timeout / mod down). ActionProxy parses
-these into a (success, reason) pair mirroring move()'s contract, so the execution trace
-shows what happened instead of a bare None.
+Movement keeps a private boolean result in ActionProxy so asynchronous pathing can finish
+before the call returns. Other actions are void. The LLM-facing primitive wrappers discard
+all proxy results, so generated programs never receive action success or failure statuses.
 """
 
+import json
 import sys
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
-for p in (_ROOT, _ROOT / "env"):
+for p in (_ROOT, _ROOT / "agent", _ROOT / "env"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
@@ -24,87 +23,87 @@ def _proxy(reply):
     return proxy
 
 
-def test_parse_action_response_none_is_no_response():
-    proxy = ActionProxy(port=0)
-    assert proxy._parse_action_response(None) == (False, "no_response")
-
-
-def test_parse_action_response_busy_passthrough():
-    proxy = ActionProxy(port=0)
-    assert proxy._parse_action_response("busy:passing_out") == (False, "busy:passing_out")
-    assert proxy._parse_action_response("busy:menu:LevelUpMenu") == (
-        False,
-        "busy:menu:LevelUpMenu",
-    )
-
-
-def test_parse_action_response_ack_is_success():
-    proxy = ActionProxy(port=0)
-    assert proxy._parse_action_response("Message received") == (True, None)
-
-
-def test_parse_action_response_trims_whitespace():
-    proxy = ActionProxy(port=0)
-    assert proxy._parse_action_response("  busy:fading  ") == (False, "busy:fading")
-
-
-def test_use_surfaces_busy_from_final_subcall():
-    # use() issues turn then use; both go through _post_message which returns the reply.
-    proxy = _proxy("busy:passing_out")
-    assert proxy.use(0) == (False, "busy:passing_out")
-
-
-def test_interact_surfaces_no_response_on_timeout():
-    proxy = _proxy(None)
-    assert proxy.interact(1) == (False, "no_response")
-
-
-def test_turn_invalid_direction_does_not_post():
+def test_move_returns_private_boolean_without_retrying_another_target():
     proxy = ActionProxy(port=0)
     calls = []
-    proxy._post_message = lambda *a, **k: calls.append(a) or "Message received"
-    assert proxy.turn(9) == (False, "invalid_direction")
-    assert calls == []  # never reached the socket
+    proxy._post_message = lambda message, *a, **k: calls.append(message) or "false"
+
+    assert proxy.move(1, 0) is False
+    assert calls == ["move_relative%1%0"]
 
 
-def test_choose_item_and_craft_success():
-    assert _proxy("Message received").choose_item(0) == (True, None)
-    # craft maps item_id -> recipe key; index 0 is always valid for a non-empty recipe set.
-    assert _proxy("Message received").craft(0) == (True, None)
+def test_move_collapses_transport_responses_to_private_boolean():
+    assert _proxy("true").move(1, 0) is True
+    assert _proxy("false").move(1, 0) is False
+    assert _proxy("false%target_impassable:Stone").move(1, 0) is False
+    assert _proxy("busy:fading").move(1, 0) is False
+    assert _proxy(None).move(1, 0) is False
 
 
-def test_parse_move_response_true_and_false():
+def test_move_absolute_posts_absolute_command_and_returns_private_boolean():
     proxy = ActionProxy(port=0)
-    assert proxy._parse_move_response("true") == (True, None)
-    assert proxy._parse_move_response("false%unreachable") == (False, "unreachable")
-    assert proxy._parse_move_response("false%target_impassable:Stone") == (
-        False,
-        "target_impassable:Stone",
-    )
+    calls = []
+    proxy._post_message = lambda message, *a, **k: calls.append(message) or "true"
+
+    assert proxy.move_absolute(64, 15) is True
+    assert calls == ["move_absolute%64%15"]
+    assert _proxy("false").move_absolute(64, 15) is False
+    assert _proxy(None).move_absolute(64, 15) is False
 
 
-def test_parse_move_response_none_is_no_response():
+def test_non_movement_actions_ignore_transport_responses():
+    assert _proxy("busy:fading").choose_item(0) is None
+    assert _proxy("false%invalid_option").choose_option(1) is None
+    assert _proxy(None).attach_item(0) is None
+    assert _proxy("true").unattach_item() is None
+
+
+def test_use_and_interact_return_none_after_turning():
+    proxy = _proxy("busy:passing_out")
+
+    assert proxy.use(0) is None
+    assert proxy.interact(1) is None
+
+
+def test_turn_invalid_direction_does_not_post_and_returns_none():
     proxy = ActionProxy(port=0)
-    assert proxy._parse_move_response(None) == (False, "no_response")
+    calls = []
+    proxy._post_message = lambda *a, **k: calls.append(a)
+
+    assert proxy.turn(9) is None
+    assert calls == []
 
 
-def test_parse_move_response_busy_passthrough():
-    # Regression: waitForReady gates moves too, so a move can return "busy:<reason>"
-    # (e.g. the end-of-day SaveGameMenu after sleeping). This must surface as a failure
-    # reason, not raise ValueError and crash the running program.
-    proxy = ActionProxy(port=0)
-    assert proxy._parse_move_response("busy:menu:SaveGameMenu") == (
-        False,
-        "busy:menu:SaveGameMenu",
+def test_choose_item_and_craft_return_none():
+    assert _proxy("Message received").choose_item(0) is None
+    # craft maps item_id -> recipe key; index 0 is valid for the non-empty recipe set.
+    assert _proxy("Message received").craft(0) is None
+
+
+def test_stardew_basic_skill_config_exposes_move_absolute():
+    config_path = _ROOT / "agent" / "conf" / "env_config_stardew.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+
+    assert "move_absolute" in config["skill_configs"]["skill_names_basic"]
+
+
+def test_mod_movement_contract_uses_bool_callbacks_without_move_results():
+    actions_api = (_ROOT / "StardojoMod" / "actions" / "ActionsAPI.cs").read_text(
+        encoding="utf-8"
     )
-    assert proxy._parse_move_response("  busy:passing_out  ") == (
-        False,
-        "busy:passing_out",
+    actions = (_ROOT / "StardojoMod" / "actions" / "Actions.cs").read_text(
+        encoding="utf-8"
     )
 
+    assert "MoveResult" not in actions_api
+    assert "MoveResult" not in actions
+    assert "Action<bool> onComplete" in actions
 
-def test_move_surfaces_busy_instead_of_raising():
-    assert _proxy("busy:menu:SaveGameMenu").move(1, 0) == (
-        False,
-        "busy:menu:SaveGameMenu",
+
+def test_relative_and_absolute_moves_share_core_movement_logic():
+    actions_api = (_ROOT / "StardojoMod" / "actions" / "ActionsAPI.cs").read_text(
+        encoding="utf-8"
     )
+
+    assert "private static async Task<bool> MoveToTile(" in actions_api
+    assert actions_api.count("return await MoveToTile(") == 2

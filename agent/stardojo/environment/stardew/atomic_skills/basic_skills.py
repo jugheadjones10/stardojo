@@ -51,7 +51,8 @@ def log(message, level="info", **fields):
 @register_skill("move")
 def move(x, y):
     """
-    Move to the position (x, y). Call template: move(x = ..., y = ...)
+    Move to the tile at relative offset (x, y) from the current player position.
+    Call template: move(x = ..., y = ...)
     For example:
         - call move(0, 1) to move to (0, 1)
         - call move(1, 0) to move to (1, 0)
@@ -59,32 +60,21 @@ def move(x, y):
     Parameters:
      - x: The X-coordinate of the destination of move action.
      - y: The Y-coordinate of the destination of move action.
-
-    Returns:
-     - A pair (success, reason). success is True if movement succeeded, and reason is None.
-       On failure success is False and reason is a short code explaining why. Use it in
-       generated programs like: ok, reason = move(x, y); if not ok: ...
-       Note: do NOT write "if not move(x, y)" because the return is a (success, reason) pair.
-
-       Possible reason codes:
-        - unreachable: the target tile is walkable but no path leads to it (e.g. enclosed).
-        - npc_blocked: an NPC stands on the target and there is no free adjacent tile.
-        - target_impassable: the target tile itself is blocked (no path onto it).
-        - target_impassable:<blocker>: blocked by a specific thing naming the blocker,
-          e.g. target_impassable:Stone, target_impassable:Twig, target_impassable:Weeds,
-          target_impassable:Tree, target_impassable:LargeStump, target_impassable:LargeLog,
-          target_impassable:Boulder.
-        - menu_open: a menu/dialog was open so movement did not start. Dismiss it first.
-        - warped:<location>: pathing crossed a warp tile (e.g. a door) and you teleported to
-          <location> instead of reaching the target. Re-observe; you are no longer on the same
-          map, so previous relative coordinates no longer apply.
-        - no_response: the game did not respond (timeout / connection issue).
-        - unknown: failed for an unclassified reason.
-
-       When reason is target_impassable with a blocker, prefer using the matching tool toward
-       the tile instead of retrying move (Stone->Pickaxe, Twig/Tree->Axe, Weeds->Scythe).
     """
-    return actionproxy.move(x, y)
+    actionproxy.move(x, y)
+
+
+@register_skill("move_absolute")
+def move_absolute(x, y):
+    """
+    Move to the absolute tile position (x, y) in the current location.
+    Call template: move_absolute(x = ..., y = ...)
+
+    Parameters:
+     - x: The absolute X-coordinate of the destination tile in the current location.
+     - y: The absolute Y-coordinate of the destination tile in the current location.
+    """
+    actionproxy.move_absolute(x, y)
 
 
 # @register_skill("move_step")
@@ -127,14 +117,9 @@ def craft(item):
     Parameters:
      - item: The name of the item to craft. A string
 
-    Returns:
-     - A pair (success, reason). (True, None) on success. On failure (False, reason),
-       where reason is "no_response" (timeout / mod unresponsive) or "busy:<state>" when
-       a blocking game event is in progress (e.g. busy:passing_out, busy:menu:LevelUpMenu,
-       busy:fading, busy:using_tool).
     """
     message = f"craft%{item}"
-    return actionproxy._parse_action_response(actionproxy._post_message(message))
+    actionproxy._post_message(message)
     
 # @register_skill("open_map")
 # def open_map():
@@ -168,13 +153,6 @@ def use(direction):
 
     Parameters:
      - direction: a string, up, right, down, and left.
-
-    Returns:
-     - A pair (success, reason). (True, None) on success. On failure (False, reason),
-       where reason is "no_response" (timeout / mod unresponsive) or "busy:<state>" when
-       a blocking game event is in progress (e.g. busy:passing_out, busy:menu:LevelUpMenu,
-       busy:fading, busy:using_tool). Treat busy:passing_out / busy:menu:* as a hard stop;
-       you may re-observe and retry on busy:fading / busy:using_tool.
     """
     direction_int = 0
     if direction == "up":
@@ -185,7 +163,7 @@ def use(direction):
         direction_int = 2
     elif direction == "left":
         direction_int = 3
-    return actionproxy.use(direction_int)
+    actionproxy.use(direction_int)
 
 
 @register_skill("choose_item")
@@ -197,12 +175,8 @@ def choose_item(slot_index):
 
     Parameters:
      - slot_index: The index of the inventory slot (0-35). This is an integer
-
-    Returns:
-     - A pair (success, reason). (True, None) on success; (False, reason) on failure,
-       where reason is "no_response" or "busy:<state>".
     """
-    return actionproxy.choose_item(slot_index)
+    actionproxy.choose_item(slot_index)
 
 
 # @register_skill("interact")
@@ -225,13 +199,6 @@ def interact(direction):
 
     Parameters:
      - direction: a string, up, right, down, and left.
-
-    Returns:
-     - A pair (success, reason). (True, None) on success. On failure (False, reason),
-       where reason is "no_response" (timeout / mod unresponsive) or "busy:<state>" when
-       a blocking game event is in progress (e.g. busy:passing_out, busy:menu:LevelUpMenu,
-       busy:fading, busy:using_tool). Treat busy:passing_out / busy:menu:* as a hard stop;
-       you may re-observe and retry on busy:fading / busy:using_tool.
     """
     direction_int = 0
     if direction == "up":
@@ -242,7 +209,7 @@ def interact(direction):
         direction_int = 2
     elif direction == "left":
         direction_int = 3
-    return actionproxy.interact(direction_int)
+    actionproxy.interact(direction_int)
 
 
 
@@ -257,22 +224,21 @@ def choose_option(option_index, quantity=None, direction=None):
         choose_option(2,1) to choose the second option with quantity 1
         choose_option(1,1,"in") to choose the first option with quantity 1 and direction in
         choose_option(1,1,"out") to choose the first option with quantity 1 and direction out
+        When current_menu.type is "JunimoNoteMenu", choose from current_menu.options using
+        the same 1-based option_index. Do not invent Junimo indexes; observe the menu and
+        select the listed option, such as "Open Spring Crops Bundle" or "Donate Parsnip".
 
     Parameters:
      - option_index: The index of the option to choose. This is an integer. 0 to close the menu, 1 to continue the chat.
      - quantity: An optinal integer, the quantity of items to buy if interacting with a shop menu, default is None.
      - direction: A string, in, out, indicating the direction of the option, default is None. Sell or put to a box or a bin option is out, buy or take from a box or a bin option is in.
-
-    Returns:
-     - A pair (success, reason). (True, None) on success; (False, reason) on failure,
-       where reason is "no_response" or "busy:<state>".
     """
     direction_int = 0
     if direction == "in":
         direction_int = 0
     elif direction == "out":
         direction_int = 1
-    return actionproxy.choose_option(option_index, quantity, direction_int)
+    actionproxy.choose_option(option_index, quantity, direction_int)
 
 # @register_skill("sell_current_item")
 # def sell_current_item():
@@ -315,12 +281,8 @@ def attach_item(slot_index):
 
     Parameters:
      - slot_index: The index of the inventory slot (0-35). This is an integer
-
-    Returns:
-     - A pair (success, reason). (True, None) on success; (False, reason) on failure,
-       where reason is "no_response" or "busy:<state>".
     """
-    return actionproxy.attach_item(slot_index=slot_index)
+    actionproxy.attach_item(slot_index=slot_index)
 
 
 
@@ -328,12 +290,8 @@ def attach_item(slot_index):
 def unattach_item():
     """
     Unattach the item from the current tool. Call template: unattach_item()
-
-    Returns:
-     - A pair (success, reason). (True, None) on success; (False, reason) on failure,
-       where reason is "no_response" or "busy:<state>".
     """
-    return actionproxy.unattach_item()
+    actionproxy.unattach_item()
 
 
 @register_skill("menu")
@@ -347,18 +305,11 @@ def menu(option, menu_name):
     Parameters:
      - option: A string, open or close.
      - menu_name: A string, the name of the menu. The candidates for menu_name: map
-
-    Returns:
-     - A pair (success, reason). (True, None) on success; (False, reason) on failure,
-       where reason is "no_response" or "busy:<state>". Returns (False, "unknown_menu")
-       for an unrecognized open request.
     """
     if option == "close":
-        return actionproxy.exit_menu()
-    else:
-        if menu_name == "map":
-            return actionproxy.open_map()
-    return False, "unknown_menu"
+        actionproxy.exit_menu()
+    elif option == "open" and menu_name == "map":
+        actionproxy.open_map()
 
 
 #@register_skill("navigate")
@@ -378,6 +329,7 @@ def menu(option, menu_name):
 
 __all__ = [
     "move",
+    "move_absolute",
     "observe",
     "log",
     "craft",
@@ -390,4 +342,3 @@ __all__ = [
     "menu",
     #"navigate"
 ]
-

@@ -16,6 +16,7 @@
         "skill_mode": "Basic",
         "skill_names_basic": [
             "move",
+            "move_absolute",
             "observe",
             "log",
             "use",

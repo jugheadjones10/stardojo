@@ -237,91 +237,17 @@ class ActionProxy:
                 print("Waiting for server to start listening...")
                 time.sleep(1)  
 
-    def _parse_move_response(self, raw: str | None) -> tuple[bool, str | None]:
-        """Parse a move response from the mod into (success, reason_or_none).
-
-        The mod emits these shapes:
-          - "true"                     -> success, returned as (True, None)
-          - "false%<reason[:blocker]>" -> failure, returned as (False, reason)
-          - "busy:<reason>"            -> failure, returned as (False, "busy:<reason>")
-        where <reason> is always a non-empty code (e.g. "unreachable",
-        "target_impassable:Stone", "npc_blocked"). The "busy:*" shape comes from
-        waitForReady, which gates moves just like other commands and replies
-        "busy:<reason>" (e.g. busy:menu:SaveGameMenu, busy:passing_out, busy:fading)
-        when a blocking event is in progress.
-
-        A None raw means the socket produced no response (mod down / timeout),
-        returned as (False, "no_response"). Any other shape is unexpected and
-        raises ValueError so malformed responses surface instead of being
-        silently swallowed.
-        """
-        if raw is None:
-            return False, "no_response"
-        text = raw.strip()
-        if text == "true":
-            return True, None
-        # waitForReady gates every move with the same blocking-state check as other
-        # commands, so a move can come back as "busy:<reason>" (e.g. busy:menu:SaveGameMenu
-        # during the end-of-day save, busy:passing_out, busy:fading). Surface it as a
-        # failure reason - matching _parse_action_response and the documented primitive
-        # contract - instead of crashing on an "unexpected" shape.
-        if text.startswith("busy:"):
-            return False, text
-        head, sep, reason = text.partition("%")
-        reason = reason.strip()
-        if head == "false" and sep and reason:
-            return False, reason
-        raise ValueError(f"Unexpected move response from mod: {raw!r}")
-
-    def _parse_action_response(self, raw: str | None) -> tuple[bool, str | None]:
-        """Parse a generic (non-move) action reply into (success, reason_or_none).
-
-        - None                -> (False, "no_response")   # socket timeout / mod down
-        - "busy:<reason>"     -> (False, "busy:<reason>")  # blocking event in progress
-        - anything else       -> (True, None)              # e.g. "Message received"
-
-        The mod returns "busy:<reason>" (e.g. busy:passing_out, busy:menu:LevelUpMenu,
-        busy:fading, busy:using_tool) when waitForReady gives up because the game is in a
-        non-interactive state. A None raw means the socket produced no usable reply at all
-        (timeout / mod unresponsive), which is distinct from a "busy" reply.
-        """
-        if raw is None:
-            return False, "no_response"
-        text = raw.strip()
-        if text.startswith("busy:"):
-            return False, text
-        return True, None
-
-    def move(self, x: int, y: int) -> tuple[bool, str | None]:
-        """Move to the relative offset (x, y). Returns (success, reason_or_none).
-
-        On success returns (True, None). On failure returns (False, reason), where
-        reason is the code reported by the mod for the *originally requested* tile
-        (e.g. "target_impassable:Stone", "unreachable", "npc_blocked").
-        """
+    def move(self, x: int, y: int) -> bool:
+        """Move to a relative tile offset and return the proxy-internal success flag."""
         message = f"move_relative%{x}%{y}"
-        ok, original_reason = self._parse_move_response(self._post_message(message))
-        if ok:
-            return True, None
-        # Comment out retry logic for now. Because we return the reason, the LLM should
-        # technically create this kind of retry logic on its own in its skill library programs.
-        # retries = 5
-        # for r in range(retries):
-        #     print(f"Retrying moving to adjacent tile retries:[{r}]")
-        #     if r == 0:
-        #         message = f"move_relative%{x}%{y+1}"
-        #     elif r == 1:
-        #         message = f"move_relative%{x-1}%{y}"
-        #     elif r == 2:
-        #         message = f"move_relative%{x}%{y-1}"
-        #     elif r == 3:
-        #         message = f"move_relative%{x+1}%{y}"
-        #     else:
-        #         message = f"move_relative%{x}%{y+2}"
-        #     ok, _ = self._parse_move_response(self._post_message(message))
-        #     if ok:
-        #         return True, None
-        return False, original_reason
+        response = self._post_message(message)
+        return response is not None and response.strip().lower() == "true"
+
+    def move_absolute(self, x: int, y: int) -> bool:
+        """Move to an absolute tile and return the proxy-internal success flag."""
+        message = f"move_absolute%{x}%{y}"
+        response = self._post_message(message)
+        return response is not None and response.strip().lower() == "true"
 
     def move_step(self, direction: int) -> None:
         if (direction < 1) or (direction > 4):
@@ -329,7 +255,7 @@ class ActionProxy:
         message = f"move_step%{direction}"
         self._post_message(message)
 
-    def craft(self, item_id: int) -> tuple[bool, str | None]:
+    def craft(self, item_id: int) -> None:
         '''
         ### Usage
         Craft an item based on its item ID.
@@ -340,24 +266,24 @@ class ActionProxy:
         crafting_dict = _crafting_recipes["content"]
         crafting_id = list(crafting_dict.keys())[item_id]
         message = f"craft%{crafting_id}"
-        return self._parse_action_response(self._post_message(message))
+        self._post_message(message)
 
-    def turn(self, direction: int) -> tuple[bool, str | None]:
+    def turn(self, direction: int) -> None:
         if direction<0 or direction>3:
             print("invalid direction for turning")
-            return False, "invalid_direction"
+            return
         message = f"turn%{direction}"
-        return self._parse_action_response(self._post_message(message))
+        self._post_message(message)
 
-    def open_map(self) -> tuple[bool, str | None]:
+    def open_map(self) -> None:
         message = f"open_map"
-        return self._parse_action_response(self._post_message(message))
+        self._post_message(message)
 
-    def exit_menu(self) -> tuple[bool, str | None]:
+    def exit_menu(self) -> None:
         message = f"exit_menu"
-        return self._parse_action_response(self._post_message(message))
+        self._post_message(message)
 
-    def use(self, direction: int) -> tuple[bool, str | None]:
+    def use(self, direction: int) -> None:
         '''
         ### Usage
         Use an item from the inventory, specifying the direction of use.
@@ -368,17 +294,17 @@ class ActionProxy:
         '''
         self.turn(direction)
         message = f"use"
-        return self._parse_action_response(self._post_message(message))
+        self._post_message(message)
 
-    def choose_item(self, slot_index: int) -> tuple[bool, str | None]:
+    def choose_item(self, slot_index: int) -> None:
         message = f"choose_item%{slot_index}"
-        return self._parse_action_response(self._post_message(message))
+        self._post_message(message)
 
     # def interact(self) -> None:
     #     message = f"interact"
     #     self._post_message(message)
         
-    def interact(self, direction: int) -> tuple[bool, str | None]:
+    def interact(self, direction: int) -> None:
         '''
         ### Usage
         Use an item from the inventory, specifying the direction of use.
@@ -389,23 +315,23 @@ class ActionProxy:
         '''
         self.turn(direction)
         message = f"interact"
-        return self._parse_action_response(self._post_message(message))
+        self._post_message(message)
         
-    def choose_option(self, option_index: int, quantity: int = None, direction: int = None) -> tuple[bool, str | None]:
+    def choose_option(self, option_index: int, quantity: int = None, direction: int = None) -> None:
         if quantity is None:
             quantity = 0
         if direction is None:
             direction = 0
         message = f"choose_option%{option_index}%{quantity}%{direction}"
-        return self._parse_action_response(self._post_message(message))
+        self._post_message(message)
 
     def sell_current_item(self):
         message = "sell_current_item"
         self._post_message(message)
 
-    def attach_item(self, slot_index: int) -> tuple[bool, str | None]:
+    def attach_item(self, slot_index: int) -> None:
         message = f"attach%{slot_index}"
-        return self._parse_action_response(self._post_message(message))
+        self._post_message(message)
 
     def observe(self, surroundings_size: int = 3) -> str:
         message = f"observe_v2%{surroundings_size}"
@@ -421,9 +347,9 @@ class ActionProxy:
         ret_str = self._post_message(message)
         return ret_str
 
-    def unattach_item(self) -> tuple[bool, str | None]:
+    def unattach_item(self) -> None:
         message = "unattach"
-        return self._parse_action_response(self._post_message(message))
+        self._post_message(message)
 
     def enter_load_menu(self) -> None:
         message = f"enter_load_menu"
@@ -444,7 +370,7 @@ class ActionProxy:
 
     def exit_menu(self):
         message = "exit_menu"
-        return self._parse_action_response(self._post_message(message))
+        self._post_message(message)
 
     def wait_game_start(self):
         message = "wait_game_start"

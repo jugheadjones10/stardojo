@@ -7,7 +7,7 @@ Current task:
 
 <$task_status_note$>
 
-Current observation (JSON). This is the live game state. It is the exact dict that the observe() primitive returns when called inside a program, so you know precisely what shape observe() gives you. Coordinates in "surroundings" are relative to your current position; the move primitive also takes relative coordinates. "map_size" is [width, height] in tiles of the current location; valid absolute tile coordinates are 0..width-1 and 0..height-1, so use it to bound any waypoint grid you generate (do not assume a fixed farm size). "exhausted" is true when the farmer is over-exerted: you can still move and act, but you are slowed, so prefer wrapping up and going to sleep rather than continuing strenuous actions:
+Current observation (JSON). This is the live game state. It is the exact dict that the observe() primitive returns when called inside a program, so you know precisely what shape observe() gives you. Coordinates in "surroundings" are relative to your current position; `move(x, y)` also takes relative coordinates. Use `move_absolute(x, y)` only for absolute tile coordinates in the current location. "map_size" is [width, height] in tiles of the current location; valid absolute tile coordinates are 0..width-1 and 0..height-1, so use it to bound any waypoint grid you generate (do not assume a fixed farm size). "exhausted" is true when the farmer is over-exerted: you can still move and act, but you are slowed, so prefer wrapping up and going to sleep rather than continuing strenuous actions:
 <$observation$>
 
 Reasoning for the last action:
@@ -41,7 +41,7 @@ Program: Write a program that, if executed, will be able to complete the task in
 - The program MUST end by returning a tuple `(success, reason)`. Return `(True, "")` ONLY when you are confident the task is fully complete; otherwise return `(False, "<concise explanation of what went wrong or what still remains>")`. This tuple is recorded and fed back to you on later steps under "Outcomes your programs reported". If you previously returned `(True, ...)` but are told the task is still not complete, your completion check was wrong - fix it.
 - The program should be as general as possible, in that it does not depend on specific starting conditions, etc.
 - In your program, do not use function calls or skills that are not in the valid action set.
-- The coordinates of the tiles in surroundings are relative to the current position. The move primitive action takes coordinates relative to the current position.
+- The coordinates of the tiles in surroundings are relative to the current position. The `move(x, y)` primitive takes coordinates relative to the current position; `move_absolute(x, y)` takes absolute tile coordinates in the current location.
 - You may call observe() inside a program to re-read the current game state (position, surroundings, inventory, time, etc.) and use it to drive loops, conditionals, etc.
 - Feel free to use any control flow primitives in Python like while loops, for loops, etc.
 - If there is already a skill that attempts to solve the task, try to refine it using action history and program log history to improve the skill.

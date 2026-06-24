@@ -12,7 +12,7 @@ Current task:
 
 <$task_status_note$>
 
-Current observation (JSON). This is the live game state. It is the exact dict that the observe() primitive returns when called inside a program, so you know precisely what shape observe() gives you. Coordinates in "surroundings" are relative to your current position; the move primitive also takes relative coordinates. "map_size" is [width, height] in tiles of the current location; valid absolute tile coordinates are 0..width-1 and 0..height-1:
+Current observation (JSON). This is the live game state. It is the exact dict that the observe() primitive returns when called inside a program, so you know precisely what shape observe() gives you. Coordinates in "surroundings" are relative to your current position; `move(x, y)` also takes relative coordinates. Use `move_absolute(x, y)` only for absolute tile coordinates in the current location. "map_size" is [width, height] in tiles of the current location; valid absolute tile coordinates are 0..width-1 and 0..height-1:
 <$observation$>
 
 Reasoning for the last action:
@@ -53,7 +53,7 @@ Reasoning: You should think step by step and provide detailed reasoning to deter
 Program: Try to create a program that can solve the sub-task in one shot. Feel free to use any control flow primitives in Python like while loops, for loops, etc. If the sub-task cannot be solved in one shot using a single program, try creating a program that can solve a large portion of the sub-task, so that repeated application over several steps can solve the sub-task.
     1. In your program, do not use function calls or skills that are not in the valid action set.
     2. If possible, try directly solving the task instead of the sub-task.
-    3. The coordinates of the tiles in surroundings are relative to the current position. The move primitive action takes coordinates relative to the current position.
+    3. The coordinates of the tiles in surroundings are relative to the current position. The `move(x, y)` primitive takes coordinates relative to the current position; `move_absolute(x, y)` takes absolute tile coordinates in the current location.
     4. You may call observe() inside a program to re-read the current game state (position, surroundings, inventory, time, etc.) and use it to drive loops, conditionals, etc.
     5. The program MUST end by returning a tuple `(success, reason)`. Return `(True, "")` ONLY when you are confident the task is fully complete; otherwise return `(False, "<concise explanation of what went wrong or what still remains>")`. This tuple is recorded and fed back to you on later steps under "Outcomes your programs reported". If you previously returned `(True, ...)` but are told the task is still not complete, your completion check was wrong - fix it.
 
@@ -95,4 +95,3 @@ Actions:
     existing_or_generated_skill_name(args1=x,args2=y)
     optional_followup_action(args1=x,args2=y)
 ```
-
