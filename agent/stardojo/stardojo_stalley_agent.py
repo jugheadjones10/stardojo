@@ -14,6 +14,7 @@ from stardojo.log import Logger
 from stardojo.planner import prompt_templates
 from stardojo.planner.plan_once import plan_once
 from env.env_constants import *
+from env.basic_knowledge import format_basic_knowledge
 from stardojo import constants
 from log_processor import process_log_messages
 
@@ -486,6 +487,7 @@ class StalleyAgent():
 
         template_params = {
             "task_description": self.task_description,
+            "basic_knowledge": format_basic_knowledge(),
             "skill_library": self.skill_library,
             "action_history": self._action_history_payload(),
             "program_log": self._program_log_payload(),

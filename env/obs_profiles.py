@@ -16,7 +16,6 @@ task type, or a pass-through type returns the obs unchanged.
 # NOTE: `inventory` and `image_paths` are dereferenced directly in the agent's
 # run_planning(); dropping them would raise KeyError. They are mandatory.
 CORE_KEYS = frozenset({
-    "basic_knowledge",
     "location", "map_size", "position", "facing_direction",
     "time", "day", "season",
     "health", "energy", "money", "exhausted", "event_state",
