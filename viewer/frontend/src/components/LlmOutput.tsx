@@ -1,5 +1,7 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { CodeBlock } from "@/components/CodeBlock"
+import { CopyButton } from "@/components/CopyButton"
+import { SubfunctionRefinements } from "@/components/SubfunctionRefinements"
 import type { Step } from "@/lib/api"
 
 export function LlmOutput({ step }: { step: Step }) {
@@ -36,12 +38,17 @@ export function LlmOutput({ step }: { step: Step }) {
                 </code>
               )}
             </CardTitle>
+            <CardAction>
+              <CopyButton text={step.program.code} label="Copy program" />
+            </CardAction>
           </CardHeader>
           <CardContent>
             <CodeBlock code={step.program.code} className="bg-muted" />
           </CardContent>
         </Card>
       )}
+
+      <SubfunctionRefinements refinements={step.refinements} />
 
       <Card>
         <CardHeader className="pb-2">

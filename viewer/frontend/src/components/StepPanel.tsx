@@ -213,16 +213,15 @@ export function StepPanel({
           title="No step selected"
           hint="Expand the run and choose a step."
         />
-      ) : step.state === "active" ? (
-        <EmptyState
-          icon={Loader2}
-          title={`Step ${step.step_num} in progress…`}
-          hint="The clip and outputs appear once the step finishes."
-          busy
-        />
       ) : (
         <div className="flex-1 overflow-y-auto">
           <VideoPlayer step={step} />
+          {step.state === "active" && (
+            <div className="flex items-center gap-2 border-b bg-muted/30 px-4 py-2 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              Step {step.step_num} in progress
+            </div>
+          )}
           <Tabs defaultValue="input">
             <div className="sticky top-0 z-10 border-b bg-background/95 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/75">
               <TabsList>
