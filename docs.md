@@ -180,6 +180,8 @@ Select an item from the inventory.
 ### 📜 `choose_option(option_index, quantity=None, direction=None)`
 
 Choose an option in a dialog or menu (e.g., shopping or interaction).
+For `JunimoNoteMenu`, use the ordered `current_menu.options` list exposed by
+`observe()`; the index is still 1-based, and `0` closes or backs out of the menu.
 
 - **Parameters**:
   - `option_index` (int): Index of the option (1-based). Use `0` to close the menu.
@@ -328,6 +330,8 @@ The observation space in StarDojo provides a structured and comprehensive snapsh
 - **`current_menu`** (`dict`)  
   Active UI menu details. May include:
   - `type`, `message`, `shopmenudata`, `animalsmenudata`, etc.
+  - For `JunimoNoteMenu`, `options` is the ordered list for `choose_option`;
+    bundle metadata is exposed under `bundles`.
 
 ---
 

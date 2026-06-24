@@ -66,6 +66,8 @@ Select an item from the inventory.
 ### 📜 `choose_option(option_index, quantity=None, direction=None)`
 
 Choose an option in a dialog or menu (e.g., shopping or interaction).
+For `JunimoNoteMenu`, use the ordered `current_menu.options` list exposed by
+`observe()`; the index is still 1-based, and `0` closes or backs out of the menu.
 
 - **Parameters**:
   - `option_index` (int): Index of the option (1-based). Use `0` to close the menu.
@@ -115,4 +117,3 @@ Navigate to a known location using the built-in pathfinding system.
 
 
 > Each action is registered through the `@register_skill(...)` decorator and invoked by the agent via structured calls. These commands serve as the atomic building blocks for LLM agents in the StarDojo simulation environment.
-
