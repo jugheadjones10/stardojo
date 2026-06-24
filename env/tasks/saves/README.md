@@ -46,7 +46,8 @@ On task start, [`load_save()`](../utils/load_save.py):
 5. Runs optional `init_commands` from the task YAML (runtime mutations via `InitTaskAPI`).
 
 **Implication:** editing the live save under `~/.config/...` does not persist across runs.
-Always change the templates in **this directory** (or rely on mod hooks — see below).
+Always change the templates in **this directory** (or patch checkpoint bundled saves the
+same way — see [`docs/checkpoints-feature.md`](../../../docs/checkpoints-feature.md)).
 
 ---
 
@@ -57,7 +58,7 @@ exported saves.
 
 | Date | Save profiles | XML change | Reason |
 |------|---------------|------------|--------|
-| 2026-06 (approx.) | `save_new`, `save_farming`, `save_quests` | `<pauseWhenOutOfFocus>true</pauseWhenOutOfFocus>` → `false` | The agent runs with the game window unfocused (IDE/terminal has focus). Stardew's default `true` freezes simulation and breaks action execution, observations, and screen recording. See also `OnSaveLoaded` in [`StardojoMod/ModEntry.cs`](../../../StardojoMod/ModEntry.cs). |
+| 2026-06 (approx.) | `save_new`, `save_farming`, `save_quests` | `<pauseWhenOutOfFocus>true</pauseWhenOutOfFocus>` → `false` | The agent runs with the game window unfocused (IDE/terminal has focus). Stardew's default `true` freezes simulation and breaks action execution, observations, and screen recording. Loading a save replaces `Game1.options` from the save XML, so this must be set in the template (and in any checkpoint bundled save), not only at mod startup. |
 
 Pre-patch copies are kept as `*.bak_pausefix` next to each main save file.
 
@@ -106,25 +107,25 @@ the embedded save options win on load.
 |-----------|--------------|----------|------------------|
 | Template save XML | On load; reset every run | Starting day, farm layout, options, inventory baked into save | **Yes** (this file) |
 | `init_commands` in task YAML | After load, per task | `set_time(time=900)`, `add_item_by_name(...)`, `warp_shop(...)` | Task YAML + `InitTaskAPI` |
-| Mod hooks | After load, all saves | `OnSaveLoaded` → force `pauseWhenOutOfFocus = false` | [`ModEntry.cs`](../../../StardojoMod/ModEntry.cs) |
+| Checkpoint bundled save | On resume from checkpoint | Mid-run world state captured by `write_checkpoint` | [`docs/checkpoints-feature.md`](../../../docs/checkpoints-feature.md) |
 
 Use XML when the **same starting state** should be shared across many tasks. Use
 `init_commands` for per-task setup on top of a shared save.
 
 ---
 
-## Mod-side overrides (defense in depth)
+## `pauseWhenOutOfFocus` and the mod
 
-Even with `pauseWhenOutOfFocus=false` in template XML, the mod re-applies the setting after
-every load:
+[`ModEntry.cs`](../../../StardojoMod/ModEntry.cs) sets `Game1.options.pauseWhenOutOfFocus = false`
+once in `Entry()` when SMAPI loads the mod. That runs on the title screen **before** a save
+is loaded; `SaveGame.Load()` then replaces `Game1.options` with the options serialized in
+the save file. So the mod line alone does **not** keep the game unfocused-paused off
+in-game.
 
-```csharp
-// StardojoMod/ModEntry.cs — GameLoop.SaveLoaded
-Game1.options.pauseWhenOutOfFocus = false;
-```
-
-This protects against unpatched saves or saves captured from a normal play session. Template
-XML edits and the mod hook are complementary — not either/or.
+**The template save XML is the source of truth.** Every profile under `env/tasks/saves/`
+and every checkpoint bundled save you resume from must contain
+`<pauseWhenOutOfFocus>false</pauseWhenOutOfFocus>`. There is no `SaveLoaded` handler that
+re-applies the setting after load.
 
 ---
 

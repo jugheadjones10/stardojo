@@ -66,3 +66,4 @@ def load_save(proxy: InitTaskProxy, save_type: str, init_commands: list):
             exec("proxy." + command)
             time.sleep(1)
     time.sleep(1)
+    return save_name

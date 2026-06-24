@@ -277,6 +277,12 @@ class InitTaskProxy:
         self._post_message(message)
         print(f"loaded game record: {record_name}")
 
+    def save_game_record(self, record_name: str) -> str:
+        message = f"save_game_record%{record_name}"
+        saved_name = self._post_message(message)
+        print(f"saved game record: {record_name} -> {saved_name}")
+        return saved_name
+
     def set_max_luck(self) -> None:
         message = f"set_max_luck"
         self._post_message(message)

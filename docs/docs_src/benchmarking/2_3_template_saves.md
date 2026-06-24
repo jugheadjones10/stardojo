@@ -26,8 +26,9 @@ Tasks select a profile with `save: save_new` (etc.) in `env/tasks/task_suite/*.y
 ## Known XML modification
 
 All current templates set `<pauseWhenOutOfFocus>false</pauseWhenOutOfFocus>` so the game
-keeps simulating while its window is unfocused during agent runs. The mod also re-applies
-this in `OnSaveLoaded` as a safety net.
+keeps simulating while its window is unfocused during agent runs. Save load replaces
+`Game1.options` from the save XML, so this flag must live in the template (and in checkpoint
+bundled saves), not only in mod startup code.
 
 When you change template XML, update the changelog table in
 [`env/tasks/saves/README.md`](../../../env/tasks/saves/README.md).

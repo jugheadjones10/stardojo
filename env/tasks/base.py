@@ -32,7 +32,7 @@ class TaskBase(ABC):
         return self.instructions if self.instructions else self.llm_description
 
     def init_task(self, proxy):
-        load_save.load_save(proxy, self.save, self.init_commands)
+        return load_save.load_save(proxy, self.save, self.init_commands)
 
     @abstractmethod
     def evaluate(self, obs, proxy) -> dict:

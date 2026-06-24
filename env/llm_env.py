@@ -13,9 +13,11 @@ import sys
 import logging
 from env.tasks.base import *
 from env.tasks.utils import load_task
+from env.tasks.utils import checkpoints
 from env.tasks.utils.init_task import InitTaskProxy
 from env.obs_profiles import filter_obs_for_task
 from stardojo import constants
+from stardojo.utils.file_utils import assemble_project_path
 import argparse
 
 from typing import Any, Callable, Optional
@@ -138,11 +140,19 @@ class StarDojoLLM(StarDojo):
             output_video: bool = False,
             recorder: VideoRecordProvider = None,
             surroundings_size: int = 3,
+            task_name: str = None,
+            task_id: int = None,
+            resume_game_record_name: str = None,
+            initial_step_num: int = 0,
     ) -> None:
         super().__init__(port, save_index, new_game, is_RL, image_save_path, output_video=output_video,
                          surroundings_size=surroundings_size)
         self.agent = agent
         self.task = task
+        self.task_name = task_name
+        self.task_id = task_id
+        self.current_game_record_name = None
+        self.abort_stage = None
         # Canonical task type used to pick the prompt-facing observation whitelist.
         self.task_type = task.task_type if task is not None else None
         self.needs_pausing = needs_pausing
@@ -162,12 +172,16 @@ class StarDojoLLM(StarDojo):
         )
         self.last_action = None
         self.image_obs = image_obs
-        self.step_num = 0
+        self.step_num = int(initial_step_num or 0)
         self.task_proxy = InitTaskProxy(port)
         self.recorder = recorder
         if task is not None:
             self.action_proxy.wait_for_server()
-            task.init_task(self.task_proxy)
+            if resume_game_record_name:
+                self.task_proxy.load_game_record_until_world_ready(resume_game_record_name)
+                self.current_game_record_name = resume_game_record_name
+            else:
+                self.current_game_record_name = task.init_task(self.task_proxy)
             self.action_proxy.set_mmap_reader()
             self.agent.reconfigure_root_logger(port=None, task=None)
 
@@ -358,7 +372,36 @@ class StarDojoLLM(StarDojo):
         except Exception as e:
             logging.log(logging.WARNING, f"recording program result failed: {e}")
 
+    def _write_checkpoint(self, phase, step_num, resume_step_num, abort_stage=None, error=None):
+        if not self.current_game_record_name:
+            return None
+        try:
+            manifest = checkpoints.write_checkpoint(
+                proxy=self.task_proxy,
+                agent=self.agent,
+                work_dir=config.work_dir,
+                current_game_record_name=self.current_game_record_name,
+                task_name=self.task_name,
+                task_id=self.task_id,
+                phase=phase,
+                step_num=step_num,
+                resume_step_num=resume_step_num,
+                abort_stage=abort_stage,
+                error=error,
+            )
+            logging.info(
+                "Wrote %s checkpoint for step %s: %s",
+                phase,
+                step_num,
+                manifest.get("game_record_name"),
+            )
+            return manifest
+        except Exception as e:
+            logging.warning("checkpoint write failed for phase %s step %s: %s", phase, step_num, e)
+            return None
+
     def step(self, autoAction=None):
+        self.abort_stage = "planning"
         obs = self._get_processed_obs()
         if self.needs_pausing:
             logging.log(logging.INFO, f"Starting to plan, the game is paused.")
@@ -377,15 +420,23 @@ class StarDojoLLM(StarDojo):
         action = skill_steps
 
         # ----- record ONLY during action execution -----
+        self.abort_stage = "execution"
         step_num = self.step_num
         clip_file = f"step_{step_num:06d}.mp4"
         if self.recorder is not None:
             clip_path = os.path.join(self.recorder.video_splits_dir, clip_file)
             self.recorder.resume_capture(clip_path)
         step_exec_start = time.time()
-
-        exec_info = self.agent.gm.execute_actions(action, self.skill_executer)
-
+        try:
+            exec_info = self.agent.gm.execute_actions(action, self.skill_executer)
+        except KeyboardInterrupt:
+            # Index the partial clip before propagating; run_stardojo's finally block
+            # calls finish_capture(), which closes the active step writer.
+            if self.recorder is not None:
+                self._append_step_record(
+                    step_num, clip_file, step_exec_start, time.time(), None,
+                )
+            raise
         step_exec_end = time.time()
         if self.recorder is not None:
             self.recorder.pause_capture()
@@ -415,8 +466,15 @@ class StarDojoLLM(StarDojo):
         # Compute the authoritative task-checker verdict once, record the program's own
         # (success, reason) verdict against it (so the next step can see a self-assessment
         # mismatch), then return that verdict as `terminated`.
+        self.abort_stage = "evaluation"
         completed = self.task.evaluate(self.obs, self.task_proxy)['completed']
         self._record_program_result(step_num, exec_info, completed)
+        self._write_checkpoint(
+            phase="end",
+            step_num=step_num,
+            resume_step_num=self.step_num,
+        )
+        self.abort_stage = None
 
         # observation, reward (not yet), terminated, truncated (not yet), info
         return self.obs, 0, completed, False, info
@@ -451,6 +509,7 @@ def run_stardojo(
     obs_filtering: bool = False,
     reuse_from: str | None = None,
     max_turn_count: int | None = None,
+    resume_from_checkpoint: str | None = None,
 ):
 
     logging.basicConfig(
@@ -466,6 +525,13 @@ def run_stardojo(
     config.reuse_from = reuse_from   # consumed by StalleyAgent at step 0
 
     config.load_env_config(env_config_path)
+
+    resume_checkpoint = None
+    if resume_from_checkpoint:
+        resume_checkpoint = checkpoints.resolve_checkpoint(
+            resume_from_checkpoint,
+            runs_root=assemble_project_path("./runs"),
+        )
 
     task = load_task.load_task(task_name, task_id)
 
@@ -508,18 +574,44 @@ def run_stardojo(
     )
     atexit.register(exit_cleanup, react_agent)
 
-    stardojo_env = StarDojoLLM(
-        port=port,
-        save_index=save_index,
-        new_game=new_game,
-        image_save_path=image_save_path,
-        agent=react_agent,
-        needs_pausing=True,
-        image_obs=False,  # TEMP: symbolic-only planning to test perf (no screenshot in prompt)
-        task=task,
-        output_video=output_video,
-        surroundings_size=surroundings_size
-    )
+    if resume_checkpoint is not None:
+        checkpoints.restore_generated_skills(
+            react_agent,
+            resume_checkpoint.get("generated_skills", []),
+        )
+        checkpoints.restore_agent_history(
+            react_agent,
+            resume_checkpoint.get("agent_history", []),
+        )
+
+    initial_step_num = int((resume_checkpoint or {}).get("resume_step_num", 0))
+
+    resume_game_record_name = None
+    if resume_checkpoint is not None:
+        resume_game_record_name = checkpoints.materialize_checkpoint_game_record(
+            resume_checkpoint
+        )
+
+    try:
+        stardojo_env = StarDojoLLM(
+            port=port,
+            save_index=save_index,
+            new_game=new_game,
+            image_save_path=image_save_path,
+            agent=react_agent,
+            needs_pausing=True,
+            image_obs=False,  # TEMP: symbolic-only planning to test perf (no screenshot in prompt)
+            task=task,
+            output_video=output_video,
+            surroundings_size=surroundings_size,
+            task_name=task_name,
+            task_id=task_id,
+            resume_game_record_name=resume_game_record_name,
+            initial_step_num=initial_step_num,
+        )
+    finally:
+        if resume_game_record_name is not None:
+            checkpoints.remove_materialized_game_record(resume_game_record_name)
 
     # Game must be running before we resolve the capture window. VideoRecordProvider
     # copies config.env_region at construction time, so set the region first.
@@ -541,22 +633,21 @@ def run_stardojo(
         "started_at": time.time(),
         "pid": os.getpid(),
     }
+    if resume_checkpoint is not None:
+        run_meta["resumed_from_checkpoint"] = resume_checkpoint.get("_checkpoint_path")
+        run_meta["resumed_from_game_record"] = resume_checkpoint.get("game_record_name")
     write_run_status("running", **run_meta)
 
     time.sleep(1)
 
     final_status = "error"  # overwritten below; stays "error" only if we never classify
     terminated = truncated = False
-    step = 0
+    step = stardojo_env.step_num
     try:
         while not terminated and not truncated:
             logging.info(f"Running Task: {task.llm_description}, Step {step}")
             obs, reward, terminated, truncated, info = stardojo_env.step()
             step += 1
-
-            if step % checkpoint_interval == 0:
-                checkpoint_path = os.path.join(react_agent.checkpoint_path, f'checkpoint_{step:06d}.json')
-                # react_agent.memory.save(checkpoint_path)
 
             # >= (not >) so a cap of N runs exactly N steps; --max-turn-count 1 -> one step.
             if step >= config.max_turn_count:
@@ -572,10 +663,25 @@ def run_stardojo(
     except KeyboardInterrupt:
         print('Interrupted by user.')
         final_status = "interrupted"
+        if "stardojo_env" in locals():
+            stardojo_env._write_checkpoint(
+                phase="abort",
+                step_num=stardojo_env.step_num,
+                resume_step_num=stardojo_env.step_num,
+                abort_stage=stardojo_env.abort_stage or "unknown",
+            )
     except Exception as e:
         logging.exception("Run failed")
         final_status = "error"
         run_meta["error"] = str(e)
+        if "stardojo_env" in locals():
+            stardojo_env._write_checkpoint(
+                phase="abort",
+                step_num=stardojo_env.step_num,
+                resume_step_num=stardojo_env.step_num,
+                abort_stage=stardojo_env.abort_stage or "unknown",
+                error=e,
+            )
     finally:
         if stardojo_env.recorder is not None:
             stardojo_env.recorder.finish_capture()
@@ -593,7 +699,7 @@ if __name__ == "__main__":
     parser.add_argument("--output_video", action="store_true", help="Whether to record output video")
     parser.add_argument("--task_name", type=str, default="farming_lite", help="Name of the task to load")
     parser.add_argument("--task_id", type=int, default=0, help="ID of the task to load")
-    parser.add_argument("--checkpoint_interval", type=int, default=5, help="Interval of saving checkpoints")
+    parser.add_argument("--checkpoint_interval", type=int, default=5, help="Deprecated; checkpoints are saved after every completed step")
     parser.add_argument("--env_config_path", type=str, default="./conf/env_config_stardew.json", help="Path to environment config")
     parser.add_argument("--llm_config_path", type=str, default="./conf/openrouter_config.json", help="Path to LLM config")
     parser.add_argument("--embed_config_path", type=str, default="./conf/openrouter_config.json", help="Path to embedding config")
@@ -606,7 +712,9 @@ if __name__ == "__main__":
                         help="Override the difficulty-based step cap. Stops after exactly this "
                              "many executed steps. With --reuse-from <replay> --max-turn-count 1 "
                              "this runs the saved program once with zero LLM calls (perf repro).")
-
+    parser.add_argument("--resume-from-checkpoint", dest="resume_from_checkpoint", type=str, default=None,
+                        help="Checkpoint id from checkpoint.json game_record_name, e.g. "
+                             "SDCheckpoint_<run_id>_step000004_end")
     args = parser.parse_args()
 
     run_stardojo(
