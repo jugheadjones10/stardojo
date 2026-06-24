@@ -662,7 +662,7 @@ class StalleyAgent():
         except Exception as e:
             logger.warn(f"usage logging failed for step {step_num}: {e}")
 
-    def _log_planning(self, step_num, obs, raw_response, reasoning, program, actions, error=None):
+    def _log_planning(self, step_num, obs, raw_response, reasoning, plan, program, actions, error=None):
         """Per-step LLM *output* sidecar. The rendered prompt is intentionally NOT stored here;
         it is recomputed on demand from observations.jsonl by the shared renderer (see
         _log_observation)."""
@@ -673,6 +673,7 @@ class StalleyAgent():
             "image_paths": images,
             "raw_response": raw_response,
             "reasoning": reasoning,
+            "plan": plan,
             "program": program or None,
             "actions": actions,
             "error": error,
@@ -775,7 +776,7 @@ class StalleyAgent():
         self._record_history(step_num, reasoning, created_skill, skill_steps)
         # raw_response=None marks this step as injected (no prompt/response). We deliberately skip
         # _log_observation: there was no rendered prompt, so there is nothing to reconstruct.
-        self._log_planning(step_num, obs, None, reasoning, program, skill_steps, error=None)
+        self._log_planning(step_num, obs, None, reasoning, "", program, skill_steps, error=None)
         return skill_steps
 
     def run_planning(self, obs, step_num, image_obs=True):
@@ -860,12 +861,14 @@ class StalleyAgent():
             actions = str(skill_steps[0])
 
         action_planning_reasoning = result.reasoning
+        if result.plan:
+            print(f"Plan:\n {result.plan}")
         print(f"Actions:\n {actions}")
         print(f"Action Planning Reasoning:\n {action_planning_reasoning}")
 
         self._record_history(step_num, action_planning_reasoning, created_skill, skill_steps)
         self._log_planning(step_num, obs, response,
-                           action_planning_reasoning, program, skill_steps, error=result.error)
+                           action_planning_reasoning, result.plan, program, skill_steps, error=result.error)
         self._log_observation(step_num, template_params, self.prompt_version, result.render_hash)
 
         return skill_steps

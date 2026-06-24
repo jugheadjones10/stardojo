@@ -5,6 +5,17 @@ import type { Step } from "@/lib/api"
 export function LlmOutput({ step }: { step: Step }) {
   return (
     <div className="space-y-4">
+      {step.plan && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">Plan</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed">{step.plan}</p>
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-medium">Reasoning</CardTitle>

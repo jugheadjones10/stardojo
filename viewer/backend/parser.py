@@ -350,6 +350,7 @@ class RunParser:
                         state,
                     ),
                     "program": _program_obj((p or {}).get("program")),
+                    "plan": (p or {}).get("plan", ""),
                     "reasoning": (p or {}).get("reasoning", ""),
                     "llm_input": llm_input(p, obs_by.get(num)),
                     "llm_output_raw": (p or {}).get("raw_response"),

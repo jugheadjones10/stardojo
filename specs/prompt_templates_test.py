@@ -61,3 +61,16 @@ def test_missing_template_raises_oserror():
     # A safe-but-nonexistent name resolves to a path, then fails on read (caught by callers).
     with pytest.raises(OSError):
         pt.load_template("action_planning_open_does_not_exist")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["stalley_one_shot_v1", "stalley_one_shot_v2", "stalley_subfunction_refine"],
+)
+def test_stalley_prompts_describe_void_action_primitives(name):
+    prompt = pt.load_template(name)
+
+    assert "Action primitives are fire-and-forget and return `None`" in prompt
+    assert "Action primitives return a `(success, reason)` pair" not in prompt
+    # Generated programs/subtasks retain their independent completion contract.
+    assert "`(success, reason)`" in prompt
