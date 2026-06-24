@@ -124,6 +124,25 @@ def test_env_records_unpacked_tuple():
     ]
 
 
+def test_env_records_assertion_tuple_as_failed_return():
+    env = _env_with_agent()
+    exec_info = {
+        constants.LAST_RESULT: (False, "assertion_failed: parent invariant failed"),
+        constants.ERRORS: False,
+    }
+
+    env._record_program_result(7, exec_info, completed=False)
+
+    assert env.agent.calls == [
+        {
+            "step_num": 7,
+            "success": False,
+            "reason": "assertion_failed: parent invariant failed",
+            "task_completed": False,
+        }
+    ]
+
+
 def test_env_records_exception_as_failure():
     env = _env_with_agent()
     exec_info = {constants.ERRORS: True, constants.ERRORS_INFO: "boom traceback"}

@@ -51,6 +51,23 @@ def test_log_call_is_traced_in_line_with_its_args():
     assert entries[0]["kwargs"] == {"level": "warn", "tile": [3, 4]}
 
 
+def test_atomic_move_discards_private_boolean_and_traces_none():
+    class StubProxy:
+        def move(self, x, y):
+            return False
+
+    entries = []
+    ex = _executor(entries.append, actionproxy=StubProxy())
+
+    assert ex.move(x=1, y=0) is None
+    assert entries == [{
+        "skill": "move",
+        "args": [],
+        "kwargs": {"x": 1, "y": 0},
+        "result": None,
+    }]
+
+
 def test_raised_primitive_records_error_entry_and_reraises():
     entries = []
     # actionproxy is None, so move() -> None.move(...) raises AttributeError inside the skill.
@@ -85,3 +102,22 @@ def test_no_trace_sink_disables_tracing():
     )
 
     assert ex.observe() == {"energy": 2}
+
+
+def test_executor_carries_refiner_and_trace_cursor_out_of_public_namespace():
+    refiner = lambda *args: None
+    cursor = lambda: (1, 2)
+
+    ex = SkillExecutor(
+        actionproxy=None,
+        obs_provider=lambda: {"energy": 2},
+        log_sink=lambda *a: None,
+        trace_sink=None,
+        refine_sink=refiner,
+        trace_cursor=cursor,
+    )
+
+    assert ex._refiner is refiner
+    assert ex._trace_cursor is cursor
+    assert not hasattr(ex, "refine_sink")
+    assert not hasattr(ex, "trace_cursor")

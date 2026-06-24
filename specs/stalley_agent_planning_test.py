@@ -2,6 +2,7 @@ import importlib
 import sys
 from collections import deque
 from pathlib import Path
+from types import SimpleNamespace
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -48,12 +49,22 @@ class FakeGameManager:
         self.added_skills = []
         self.retrieved_skills = []
         self.add_skill_ok = add_skill_ok
+        self.paused = 0
+        self.unpaused = 0
 
     def add_new_skill(self, skill_code):
         self.added_skills.append(skill_code)
         if self.add_skill_ok:
             return True, "Skill registered."
         return False, "registration boom"
+
+    def pause_game(self):
+        self.paused += 1
+        return True
+
+    def unpause_game(self):
+        self.unpaused += 1
+        return True
 
     def retrieve_skills(self, query_task, skill_num, screen_type):
         self.retrieved_skills.append((query_task, skill_num, screen_type))
@@ -64,8 +75,14 @@ class FakeGameManager:
 
 
 class FakeSkillRegistry:
+    def __init__(self):
+        self.skills = {}
+
     def convert_code_to_skill_info(self, program):
         return ("move_once", {})
+
+    def convert_expression_to_skill(self, expression):
+        return (expression.split("(", 1)[0], {})
 
 
 def _planning_agent(tmp_path, llm_provider):
@@ -146,6 +163,9 @@ def test_program_log_payload_returns_empty_when_file_missing(tmp_path):
 def _trace_agent(tmp_path):
     agent = stalley_agent.StalleyAgent.__new__(stalley_agent.StalleyAgent)
     agent._trace_seq = {}
+    agent._trace_buffer = {}
+    agent._log_buffer = {}
+    agent._subfn_return_history = {}
     stalley_agent.config.work_dir = str(tmp_path)
     return agent
 
@@ -280,3 +300,236 @@ def test_reuse_falls_back_to_llm_when_registration_fails(tmp_path):
     assert agent._reuse_consumed is True
     assert agent.gm.added_skills[0] == "def reused_skill():\n    move(x=2, y=2)"  # reuse attempt
     assert actions == ["choose_item(slot_index=0)", "move_once()", "move(x=0, y=1)"]  # LLM result
+
+
+def test_subfunction_cursor_scopes_trace_and_log_buffers(tmp_path):
+    agent = _trace_agent(tmp_path)
+
+    agent._record_execution_trace(3, {"skill": "move", "args": [], "kwargs": {"x": 1}})
+    agent._record_program_log(3, "before", "info", None)
+    cursor = agent._subfn_cursor(3)
+    agent._record_execution_trace(3, {"skill": "use", "args": ["down"], "kwargs": {}})
+    agent._record_program_log(3, "inside", "warn", {"tile": [1, 2]})
+
+    assert [r["skill"] for r in agent._subfunction_trace_payload(3, cursor)] == ["use"]
+    log_payload = agent._subfunction_log_payload(3, cursor)
+    assert [r["message"] for r in log_payload] == ["inside"]
+    assert log_payload[0]["fields"] == {"tile": [1, 2]}
+
+
+def test_record_subfunction_return_keeps_attempt_history(tmp_path):
+    agent = _trace_agent(tmp_path)
+
+    first = agent._record_subfunction_return(4, "sleep", 0, (False, "not at bed"))
+    second = agent._record_subfunction_return(4, "sleep", 1, (True, ""))
+
+    assert first is second
+    assert second == [
+        {"attempt": 0, "success": False, "reason": "not at bed"},
+        {"attempt": 1, "success": True, "reason": ""},
+    ]
+
+
+def test_refine_subfunction_pauses_registers_and_returns_refined_callable(tmp_path, monkeypatch):
+    agent = _trace_agent(tmp_path)
+    agent.task_description = "Sleep before passing out"
+    agent.skill_library = [{"function_expression": "observe()"}]
+    agent.llm_provider = object()
+    agent.gm = FakeGameManager()
+    agent._subfunction_template = "focused template"
+    agent._refresh_skill_library = lambda: None
+    agent._log_usage = lambda step_num, usage: None
+
+    def refined_sleep():
+        return (True, "")
+
+    agent.skill_registry = FakeSkillRegistry()
+    agent.skill_registry.skills = {
+        "go_to_sleep": SimpleNamespace(
+            skill_code=(
+                "def go_to_sleep():\n"
+                '    """Go to bed."""\n'
+                "    return (False, 'not at bed')\n"
+            ),
+            skill_function=lambda: (False, "not at bed"),
+        ),
+        "complete_day": SimpleNamespace(
+            skill_code=(
+                "def complete_day():\n"
+                '    """Finish the day."""\n'
+                "    return go_to_sleep()\n"
+            ),
+        ),
+    }
+
+    def fake_plan_once(*, params, template_str, llm_provider):
+        assert template_str == "focused template"
+        assert params["subfunction_name"] == "go_to_sleep"
+        assert params["call_stack"] == [
+            {"skill_name": "complete_day", "args": [], "kwargs": {}, "failed": False},
+            {"skill_name": "go_to_sleep", "args": [], "kwargs": {}, "failed": True},
+        ]
+        assert [c["skill_name"] for c in params["candidate_functions"]] == [
+            "complete_day",
+            "go_to_sleep",
+        ]
+        assert params["parent_function_name"] == "complete_day"
+        assert "return go_to_sleep()" in params["parent_function_code"]
+        assert params["failure_reason"] == "not at bed"
+        assert params["subfunction_execution_trace"] == []
+        return SimpleNamespace(
+            program={"code": "def go_to_sleep():\n    return (True, '')"},
+            usage={"total_tokens": 10},
+            reasoning="Use the bed tile.",
+            error=None,
+            raw_response=(
+                "Reflection:\nUse the bed tile.\n"
+                "Target:\ngo_to_sleep\n"
+                "Program:\n```python\n"
+                "def go_to_sleep():\n    return (True, '')\n"
+                "```\n"
+            ),
+        )
+
+    monkeypatch.setattr(stalley_agent, "plan_once", fake_plan_once)
+
+    def add_new_skill(skill_code):
+        agent.skill_registry.skills["go_to_sleep"].skill_code = skill_code
+        agent.skill_registry.skills["go_to_sleep"].skill_function = refined_sleep
+        return True, "registered"
+
+    agent.gm.add_new_skill = add_new_skill
+
+    result = agent.refine_subfunction(
+        step_num=5,
+        skill_name="go_to_sleep",
+        args=[],
+        kwargs={},
+        last_result=(False, "not at bed"),
+        attempt=0,
+        observation={"location": "FarmHouse"},
+        trace_cursor=agent._subfn_cursor(5),
+        entry_skill="complete_day",
+        call_stack=[
+            {"skill_name": "complete_day", "args": [], "kwargs": {}},
+            {"skill_name": "go_to_sleep", "args": [], "kwargs": {}, "failed": True},
+        ],
+    )
+
+    assert result == {"skill_name": "go_to_sleep", "skill_function": refined_sleep}
+    assert agent.gm.paused == 1
+    assert agent.gm.unpaused == 1
+    records = agent._read_jsonl("subfunction_refinements.jsonl")
+    assert records[0]["skill_name"] == "go_to_sleep"
+    assert records[0]["failed_skill_name"] == "go_to_sleep"
+    assert records[0]["selected_skill_name"] == "go_to_sleep"
+    assert records[0]["refined"] is True
+    assert records[0]["trigger_reason"] == "not at bed"
+
+
+def test_refine_subfunction_stops_when_attempt_budget_exhausted(tmp_path, monkeypatch):
+    agent = _trace_agent(tmp_path)
+    agent.skill_registry = FakeSkillRegistry()
+    agent.skill_registry.skills = {"helper": SimpleNamespace(skill_code="def helper(): pass")}
+    monkeypatch.setattr(stalley_agent.config, "subfunction_refine_max_attempts", 1)
+
+    result = agent.refine_subfunction(
+        step_num=6,
+        skill_name="helper",
+        args=[],
+        kwargs={},
+        last_result=(False, "blocked"),
+        attempt=1,
+        observation={},
+        trace_cursor=None,
+    )
+
+    assert result is None
+    records = agent._read_jsonl("subfunction_refinements.jsonl")
+    assert records[0]["refined"] is False
+    assert records[0]["note"] == "attempt budget exhausted"
+
+
+def test_refine_subfunction_can_select_parent_target(tmp_path, monkeypatch):
+    agent = _trace_agent(tmp_path)
+    agent.task_description = "Avoid blocked movement"
+    agent.skill_library = [{"function_expression": "move(x, y)"}]
+    agent.llm_provider = object()
+    agent.gm = FakeGameManager()
+    agent._subfunction_template = "focused template"
+    agent._refresh_skill_library = lambda: None
+    agent._log_usage = lambda step_num, usage: None
+
+    def refined_parent():
+        return (True, "")
+
+    agent.skill_registry = FakeSkillRegistry()
+    agent.skill_registry.skills = {
+        "move_abs": SimpleNamespace(
+            skill_code=(
+                "def move_abs(x, y):\n"
+                '    """Move to an absolute tile."""\n'
+                "    return move(x, y)\n"
+            ),
+            skill_function=lambda: (False, "target_impassable:Stone"),
+        ),
+        "caller": SimpleNamespace(
+            skill_code=(
+                "def caller():\n"
+                '    """Choose a tile and move."""\n'
+                "    return move_abs(1, 2)\n"
+            ),
+            skill_function=lambda: (False, "target_impassable:Stone"),
+        ),
+    }
+
+    def fake_plan_once(*, params, template_str, llm_provider):
+        assert [c["skill_name"] for c in params["candidate_functions"]] == [
+            "caller",
+            "move_abs",
+        ]
+        return SimpleNamespace(
+            program={"name": "caller", "code": "def caller():\n    return (True, '')"},
+            usage={},
+            reasoning="The caller chose an impassable tile.",
+            error=None,
+            raw_response=(
+                "Reflection:\nThe caller chose an impassable tile.\n"
+                "Target:\ncaller\n"
+                "Program:\n```python\n"
+                "def caller():\n    return (True, '')\n"
+                "```\n"
+            ),
+        )
+
+    monkeypatch.setattr(stalley_agent, "plan_once", fake_plan_once)
+
+    def add_new_skill(skill_code):
+        agent.skill_registry.skills["caller"].skill_code = skill_code
+        agent.skill_registry.skills["caller"].skill_function = refined_parent
+        return True, "registered"
+
+    agent.gm.add_new_skill = add_new_skill
+
+    result = agent.refine_subfunction(
+        step_num=7,
+        skill_name="move_abs",
+        args=[1, 2],
+        kwargs={},
+        last_result=(False, "target_impassable:Stone"),
+        attempt=0,
+        observation={"location": "Farm"},
+        trace_cursor=None,
+        entry_skill="caller",
+        call_stack=[
+            {"skill_name": "caller", "args": [], "kwargs": {}},
+            {"skill_name": "move_abs", "args": [1, 2], "kwargs": {}, "failed": True},
+        ],
+    )
+
+    assert result == {"skill_name": "caller", "skill_function": refined_parent}
+    records = agent._read_jsonl("subfunction_refinements.jsonl")
+    assert records[0]["skill_name"] == "caller"
+    assert records[0]["failed_skill_name"] == "move_abs"
+    assert records[0]["selected_skill_name"] == "caller"
+    assert records[0]["refined"] is True

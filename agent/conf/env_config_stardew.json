@@ -62,7 +62,8 @@
                 "self_reflection": "./res/stardew/prompts/templates/self_reflection_cultivation.md",
                 "task_inference": "./res/stardew/prompts/templates/task_inference_cultivation.md",
                 "information_text_gathering": "./res/stardew/prompts/templates/information_text_gathering.md",
-                "information_toolbar_gathering": "./res/stardew/prompts/templates/information_toolbar_gathering_cultivation.md"
+                "information_toolbar_gathering": "./res/stardew/prompts/templates/information_toolbar_gathering_cultivation.md",
+                "subfunction_refine": "./res/stardew/prompts/templates/stalley_subfunction_refine.md"
             }
         }
     },

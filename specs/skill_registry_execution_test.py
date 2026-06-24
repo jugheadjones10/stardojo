@@ -10,6 +10,10 @@ from stardojo.environment.skill import Skill
 from stardojo.environment.skill_registry import SkillRegistry
 
 
+def _is_contract_failure(result):
+    return SkillRegistry._is_contract_failure(SkillRegistry.__new__(SkillRegistry), result)
+
+
 class FakeExecuter:
     def __init__(self):
         self.moves = []
@@ -180,6 +184,423 @@ def test_register_skill_does_not_overwrite_a_primitive_name():
     # overwriting the primitive in place.
     assert "use_generated" in registry.skills
     assert "use" not in registry.skills
+
+
+def test_register_program_from_code_registers_each_top_level_function():
+    registry = _make_registry_for_registration()
+    program = (
+        "def helper():\n"
+        '    """\n'
+        "    Prepare a reusable helper.\n"
+        '    """\n'
+        "    return (True, '')\n"
+        "\n"
+        "def entry():\n"
+        '    """\n'
+        "    Complete the current sub-task.\n"
+        '    """\n'
+        "    return helper()\n"
+    )
+
+    ok, info = registry.register_program_from_code(program, overwrite=True)
+
+    assert ok is True, info
+    assert set(registry.skills) == {"helper", "entry"}
+    assert registry.skills["helper"].skill_code.strip().startswith("def helper")
+    assert "def entry" not in registry.skills["helper"].skill_code
+    assert registry.skills["entry"].skill_code.strip().startswith("def entry")
+    assert "def helper" not in registry.skills["entry"].skill_code
+
+
+def test_register_program_from_code_accepts_subtask_decorator():
+    registry = _make_registry_for_registration()
+    program = (
+        "@subtask\n"
+        "def helper():\n"
+        '    """\n'
+        "    Prepare a reusable helper.\n"
+        '    """\n'
+        "    return (True, '')\n"
+    )
+
+    ok, info = registry.register_program_from_code(program, overwrite=True)
+
+    assert ok is True, info
+    assert registry._is_subtask_skill("helper") is True
+    entry = registry.get_from_skill_library("helper")
+    assert entry is not None
+    assert entry["function_expression"] == "helper()"
+
+
+def test_register_skill_rejects_subtask_replacement_without_decorator():
+    registry = _make_registry_for_registration()
+    original = (
+        "@subtask\n"
+        "def helper():\n"
+        '    """\n'
+        "    Prepare a reusable helper.\n"
+        '    """\n'
+        "    return (False, 'not done')\n"
+    )
+    replacement = (
+        "def helper():\n"
+        '    """\n'
+        "    Prepare a reusable helper.\n"
+        '    """\n'
+        "    return (True, '')\n"
+    )
+    ok, info = registry.register_skill_from_code(original, overwrite=True)
+    assert ok is True, info
+
+    ok, info = registry.register_skill_from_code(replacement, overwrite=True)
+
+    assert ok is False
+    assert "@subtask" in info
+    assert registry._is_subtask_skill("helper") is True
+
+
+def test_undecorated_generated_callee_contract_failure_does_not_refine():
+    registry = _make_registry_for_registration()
+    program = (
+        "def predicate_helper(seed):\n"
+        '    """\n'
+        "    Check a condition without owning a subtask.\n"
+        "\n"
+        "    Parameters:\n"
+        "    - seed: A marker forwarded from the entry skill.\n"
+        '    """\n'
+        "    return (False, 'condition is false')\n"
+        "\n"
+        "def entry_skill(seed):\n"
+        '    """\n'
+        "    Run the entry skill.\n"
+        "\n"
+        "    Parameters:\n"
+        "    - seed: A marker to pass through.\n"
+        '    """\n'
+        "    return predicate_helper(seed)\n"
+    )
+    ok, info = registry.register_program_from_code(program, overwrite=True)
+    assert ok is True, info
+
+    calls = []
+
+    class RefineExecuter:
+        def __init__(self):
+            self._refiner = lambda *args: calls.append(args)
+            self._trace_cursor = lambda: ("trace", "log")
+
+    result = registry.execute_skill(
+        executer=RefineExecuter(),
+        skill_name="entry_skill",
+        skill_params={"other_params": ["ok"]},
+    )
+
+    assert result == (False, "condition is false")
+    assert calls == []
+
+
+def test_refinable_generated_callee_is_retried_after_re_registration():
+    registry = _make_registry_for_registration()
+    program = (
+        "@subtask\n"
+        "def flaky_helper(seed):\n"
+        '    """\n'
+        "    Help the entry skill succeed.\n"
+        "\n"
+        "    Parameters:\n"
+        "    - seed: A marker forwarded from the entry skill.\n"
+        '    """\n'
+        "    return (False, 'not fixed yet')\n"
+        "\n"
+        "def entry_skill(seed):\n"
+        '    """\n'
+        "    Run the entry skill.\n"
+        "\n"
+        "    Parameters:\n"
+        "    - seed: A marker to pass through.\n"
+        '    """\n'
+        "    return flaky_helper(seed)\n"
+    )
+    ok, info = registry.register_program_from_code(program, overwrite=True)
+    assert ok is True, info
+
+    calls = []
+
+    class RefineExecuter:
+        def __init__(self):
+            self._refiner = self.refine
+            self._trace_cursor = lambda: ("trace", "log")
+
+        def refine(self, name, args, kwargs, result, attempt, cursor, entry_skill, call_stack):
+            calls.append((name, args, kwargs, result, attempt, cursor, entry_skill, call_stack))
+            replacement = (
+                "@subtask\n"
+                "def flaky_helper(seed):\n"
+                '    """\n'
+                "    Help the entry skill succeed.\n"
+                "\n"
+                "    Parameters:\n"
+                "    - seed: A marker forwarded from the entry skill.\n"
+                '    """\n'
+                "    return (True, seed)\n"
+            )
+            ok, info = registry.register_skill_from_code(replacement, overwrite=True)
+            assert ok is True, info
+            return {"skill_name": name, "skill_function": registry.skills[name].skill_function}
+
+    result = registry.execute_skill(
+        executer=RefineExecuter(),
+        skill_name="entry_skill",
+        skill_params={"other_params": ["ok"]},
+    )
+
+    assert result == (True, "ok")
+    assert calls == [
+        (
+            "flaky_helper",
+            ["ok"],
+            {},
+            (False, "not fixed yet"),
+            0,
+            ("trace", "log"),
+            "entry_skill",
+            [
+                {
+                    "skill_name": "entry_skill",
+                    "args": ["ok"],
+                    "kwargs": {},
+                },
+                {
+                    "skill_name": "flaky_helper",
+                    "args": ["ok"],
+                    "kwargs": {},
+                    "failed": True,
+                },
+            ],
+        )
+    ]
+
+
+def test_refinable_generated_callee_assertion_is_retried_after_re_registration():
+    registry = _make_registry_for_registration()
+    program = (
+        "def assertive_helper(seed):\n"
+        '    """\n'
+        "    Help the entry skill succeed.\n"
+        "\n"
+        "    Parameters:\n"
+        "    - seed: A marker forwarded from the entry skill.\n"
+        '    """\n'
+        "    assert False, 'expected tile did not change'\n"
+        "    return (True, seed)\n"
+        "\n"
+        "def entry_skill(seed):\n"
+        '    """\n'
+        "    Run the entry skill.\n"
+        "\n"
+        "    Parameters:\n"
+        "    - seed: A marker to pass through.\n"
+        '    """\n'
+        "    return assertive_helper(seed)\n"
+    )
+    ok, info = registry.register_program_from_code(program, overwrite=True)
+    assert ok is True, info
+
+    calls = []
+
+    class RefineExecuter:
+        def __init__(self):
+            self._refiner = self.refine
+            self._trace_cursor = lambda: ("trace", "log")
+
+        def refine(self, name, args, kwargs, result, attempt, cursor, entry_skill, call_stack):
+            calls.append((name, args, kwargs, result, attempt, cursor, entry_skill, call_stack))
+            replacement = (
+                "def assertive_helper(seed):\n"
+                '    """\n'
+                "    Help the entry skill succeed.\n"
+                "\n"
+                "    Parameters:\n"
+                "    - seed: A marker forwarded from the entry skill.\n"
+                '    """\n'
+                "    return (True, seed)\n"
+            )
+            ok, info = registry.register_skill_from_code(replacement, overwrite=True)
+            assert ok is True, info
+            return {"skill_name": name, "skill_function": registry.skills[name].skill_function}
+
+    result = registry.execute_skill(
+        executer=RefineExecuter(),
+        skill_name="entry_skill",
+        skill_params={"other_params": ["ok"]},
+    )
+
+    assert result == (True, "ok")
+    assert calls == [
+        (
+            "assertive_helper",
+            ["ok"],
+            {},
+            (False, "assertion_failed: expected tile did not change"),
+            0,
+            ("trace", "log"),
+            "entry_skill",
+            [
+                {
+                    "skill_name": "entry_skill",
+                    "args": ["ok"],
+                    "kwargs": {},
+                },
+                {
+                    "skill_name": "assertive_helper",
+                    "args": ["ok"],
+                    "kwargs": {},
+                    "failed": True,
+                },
+            ],
+        )
+    ]
+
+
+def test_refinable_generated_callee_can_select_parent_for_retry():
+    registry = _make_registry_for_registration()
+    program = (
+        "@subtask\n"
+        "def leaf(target):\n"
+        '    """\n'
+        "    Move to a chosen target.\n"
+        "\n"
+        "    Parameters:\n"
+        "    - target: A target tile marker.\n"
+        '    """\n'
+        "    return (False, 'target_impassable:Stone')\n"
+        "\n"
+        "def parent(seed):\n"
+        '    """\n'
+        "    Choose a target and call the leaf.\n"
+        "\n"
+        "    Parameters:\n"
+        "    - seed: A marker to preserve.\n"
+        '    """\n'
+        "    return leaf('bad')\n"
+        "\n"
+        "def entry_skill(seed):\n"
+        '    """\n'
+        "    Run the entry skill.\n"
+        "\n"
+        "    Parameters:\n"
+        "    - seed: A marker to pass through.\n"
+        '    """\n'
+        "    return parent(seed)\n"
+    )
+    ok, info = registry.register_program_from_code(program, overwrite=True)
+    assert ok is True, info
+
+    calls = []
+
+    class RefineExecuter:
+        def __init__(self):
+            self._refiner = self.refine
+            self._trace_cursor = lambda: ("trace", "log")
+
+        def refine(self, name, args, kwargs, result, attempt, cursor, entry_skill, call_stack):
+            calls.append((name, result, [frame["skill_name"] for frame in call_stack]))
+            replacement = (
+                "def parent(seed):\n"
+                '    """\n'
+                "    Choose a safe target and call the leaf.\n"
+                "\n"
+                "    Parameters:\n"
+                "    - seed: A marker to preserve.\n"
+                '    """\n'
+                "    return (True, seed)\n"
+            )
+            ok, info = registry.register_skill_from_code(replacement, overwrite=True)
+            assert ok is True, info
+            return {
+                "skill_name": "parent",
+                "skill_function": registry.skills["parent"].skill_function,
+            }
+
+    result = registry.execute_skill(
+        executer=RefineExecuter(),
+        skill_name="entry_skill",
+        skill_params={"other_params": ["ok"]},
+    )
+
+    assert result == (True, "ok")
+    assert calls == [
+        (
+            "leaf",
+            (False, "target_impassable:Stone"),
+            ["entry_skill", "parent", "leaf"],
+        )
+    ]
+
+
+def test_refinable_generated_callee_assertion_returns_failure_when_refine_unavailable():
+    registry = _make_registry_for_registration()
+    program = (
+        "def assertive_helper():\n"
+        '    """\n'
+        "    Help the entry skill succeed.\n"
+        '    """\n'
+        "    assert False\n"
+        "    return (True, '')\n"
+        "\n"
+        "def entry_skill():\n"
+        '    """\n'
+        "    Run the entry skill.\n"
+        '    """\n'
+        "    return assertive_helper()\n"
+    )
+    ok, info = registry.register_program_from_code(program, overwrite=True)
+    assert ok is True, info
+
+    class RefineExecuter:
+        def __init__(self):
+            self._refiner = lambda *args: None
+            self._trace_cursor = lambda: None
+
+    result = registry.execute_skill(
+        executer=RefineExecuter(),
+        skill_name="entry_skill",
+        skill_params={"other_params": []},
+    )
+
+    assert result == (False, "assertion_failed: Assertion failed")
+
+
+def test_top_level_generated_assertion_returns_contract_failure():
+    registry = _make_registry_for_registration()
+    code = (
+        "def entry_skill():\n"
+        '    """\n'
+        "    Run the entry skill.\n"
+        '    """\n'
+        "    assert False, 'parent invariant failed'\n"
+        "    return (True, '')\n"
+    )
+    ok, info = registry.register_skill_from_code(code, overwrite=True)
+    assert ok is True, info
+
+    result = registry.execute_skill(
+        executer=FakeExecuter(),
+        skill_name="entry_skill",
+        skill_params={"other_params": []},
+    )
+
+    assert result == (False, "assertion_failed: parent invariant failed")
+
+
+def test_contract_failure_only_matches_false_first_item_tuples():
+    assert _is_contract_failure((False, "blocked")) is True
+    assert _is_contract_failure((0, "blocked")) is True
+    assert _is_contract_failure((True, "")) is False
+    assert _is_contract_failure([]) is False
+    assert _is_contract_failure([False, "blocked"]) is False
+    assert _is_contract_failure(None) is False
 
 
 def _observe_primitive_stub():

@@ -37,6 +37,8 @@ class SkillExecutor:
         obs_provider: Optional[Callable[[], dict]] = None,
         log_sink: Optional[Callable[..., None]] = None,
         trace_sink: Optional[Callable[[dict], None]] = None,
+        refine_sink: Optional[Callable[..., Any]] = None,
+        trace_cursor: Optional[Callable[[], tuple]] = None,
         module_name: str = "stardojo.environment.stardew.atomic_skills.basic_skills",
     ) -> None:
         self.actionproxy = actionproxy
@@ -48,6 +50,10 @@ class SkillExecutor:
         # trace_sink(entry: dict) records one execution-trace entry per primitive call made
         # from inside a running program. None disables tracing (e.g. the offline harness).
         self._trace_sink = trace_sink
+        # Refine-on-failure callbacks are also private to keep generated-program namespaces
+        # limited to real action primitives and registered skills.
+        self._refiner = refine_sink
+        self._trace_cursor = trace_cursor
         self.module_name = module_name
         self._load_skills()
 
@@ -169,6 +175,22 @@ class StarDojoLLM(StarDojo):
             trace_sink=lambda entry: self.agent._record_execution_trace(
                 self.step_num, entry
             ),
+            refine_sink=(
+                None if getattr(config, "subfunction_refine_max_attempts", 0) == 0 else
+                lambda name, args, kwargs, result, attempt, cursor, entry_skill, call_stack=None: self.agent.refine_subfunction(
+                    step_num=self.step_num,
+                    skill_name=name,
+                    args=args,
+                    kwargs=kwargs,
+                    last_result=result,
+                    attempt=attempt,
+                    observation=self._get_llm_observation(),
+                    trace_cursor=cursor,
+                    entry_skill=entry_skill,
+                    call_stack=call_stack,
+                )
+            ),
+            trace_cursor=lambda: self.agent._subfn_cursor(self.step_num),
         )
         self.last_action = None
         self.image_obs = image_obs
@@ -510,6 +532,7 @@ def run_stardojo(
     reuse_from: str | None = None,
     max_turn_count: int | None = None,
     resume_from_checkpoint: str | None = None,
+    subfunction_refine: bool = True,
 ):
 
     logging.basicConfig(
@@ -525,6 +548,9 @@ def run_stardojo(
     config.reuse_from = reuse_from   # consumed by StalleyAgent at step 0
 
     config.load_env_config(env_config_path)
+    config.subfunction_refine_max_attempts = (
+        config.DEFAULT_SUBFUNCTION_REFINE_MAX_ATTEMPTS if subfunction_refine else 0
+    )
 
     resume_checkpoint = None
     if resume_from_checkpoint:
@@ -715,6 +741,9 @@ if __name__ == "__main__":
     parser.add_argument("--resume-from-checkpoint", dest="resume_from_checkpoint", type=str, default=None,
                         help="Checkpoint id from checkpoint.json game_record_name, e.g. "
                              "SDCheckpoint_<run_id>_step000004_end")
+    parser.add_argument("--subfunction-refine", dest="subfunction_refine",
+                        action=argparse.BooleanOptionalAction, default=True,
+                        help="Enable or disable recursive focused refinement for failing generated sub-functions.")
     args = parser.parse_args()
 
     run_stardojo(
@@ -733,4 +762,6 @@ if __name__ == "__main__":
         obs_filtering=args.obs_filtering,
         reuse_from=args.reuse_from,
         max_turn_count=args.max_turn_count,
+        resume_from_checkpoint=args.resume_from_checkpoint,
+        subfunction_refine=args.subfunction_refine,
     )

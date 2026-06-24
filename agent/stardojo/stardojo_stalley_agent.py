@@ -13,6 +13,7 @@ from stardojo.config import Config
 from stardojo.log import Logger
 from stardojo.planner import prompt_templates
 from stardojo.planner.plan_once import plan_once
+from stardojo.utils.json_utils import parse_semi_formatted_text
 from env.env_constants import *
 from env.basic_knowledge import format_basic_knowledge
 from stardojo import constants
@@ -42,6 +43,11 @@ class StalleyAgent():
         template_path = config.planner_params["prompt_paths"]["templates"]["action_planning_open"]
         self.template = read_resource_file(assemble_project_path(template_path))
         self.prompt_version = prompt_templates.name_from_path(template_path)
+        subfunction_template_path = config.planner_params["prompt_paths"]["templates"].get(
+            "subfunction_refine",
+            "./res/stardew/prompts/templates/stalley_subfunction_refine.md",
+        )
+        self._subfunction_template = read_resource_file(assemble_project_path(subfunction_template_path))
 
         # Init LLM and embedding provider(s)
         self.lf = LLMFactory()
@@ -82,6 +88,9 @@ class StalleyAgent():
         # Per-step monotonic counter for execution-trace entries, so the ordered timeline of
         # primitive calls within one program run survives (ts alone is too coarse).
         self._trace_seq = {}
+        self._trace_buffer = {}
+        self._log_buffer = {}
+        self._subfn_return_history = {}
 
         # Zero-token step-0 replay: optionally load a prior step's saved output. Consumed once, on
         # the first planning step; any failure falls through to normal LLM planning.
@@ -97,7 +106,8 @@ class StalleyAgent():
 
         log = process_log_messages(config.work_dir)
 
-        with open(config.work_dir + f'/logs/{self.task_description}_log.md', 'a') as f:
+        log_name = self.task_description[:60].replace("/", "_")
+        with open(config.work_dir + f'/logs/{log_name}_log.md', 'a') as f:
             log = replace_unsupported_chars(log)
             f.write(log)
 
@@ -168,6 +178,9 @@ class StalleyAgent():
         }
         if fields:
             record["fields"] = _safe(fields)
+        if not hasattr(self, "_log_buffer"):
+            self._log_buffer = {}
+        self._log_buffer.setdefault(step_num, []).append(record)
         self._append_jsonl("program_log.jsonl", record, step_num)
 
     def _record_execution_trace(self, step_num, entry):
@@ -198,7 +211,306 @@ class StalleyAgent():
             "ts": time.time(),
             **safe_entry,
         }
+        if not hasattr(self, "_trace_buffer"):
+            self._trace_buffer = {}
+        self._trace_buffer.setdefault(step_num, []).append(record)
         self._append_jsonl("execution_trace.jsonl", record, step_num)
+
+    def _format_subfunction_action(self, skill_name, args, kwargs):
+        """Format the sub-function invocation for the refinement prompt's Actions block."""
+        parts = [repr(a) for a in args]
+        for key, value in kwargs.items():
+            parts.append(f"{key}={repr(value)}")
+        return f"{skill_name}({', '.join(parts)})"
+
+    def _subfn_cursor(self, step_num):
+        """Return the trace/log buffer lengths at sub-function entry for scoped prompts."""
+        if not hasattr(self, "_trace_buffer"):
+            self._trace_buffer = {}
+        if not hasattr(self, "_log_buffer"):
+            self._log_buffer = {}
+        return (
+            len(self._trace_buffer.get(step_num, [])),
+            len(self._log_buffer.get(step_num, [])),
+        )
+
+    def _record_subfunction_return(self, step_num, skill_name, attempt, last_result):
+        """Append one sub-function return value and return that function's attempt history."""
+        if not hasattr(self, "_subfn_return_history"):
+            self._subfn_return_history = {}
+        success = (
+            bool(last_result[0])
+            if isinstance(last_result, (tuple, list)) and len(last_result) >= 1
+            else False
+        )
+        reason = (
+            last_result[1]
+            if isinstance(last_result, (tuple, list)) and len(last_result) >= 2
+            else ""
+        )
+        history = self._subfn_return_history.setdefault((step_num, skill_name), [])
+        history.append({"attempt": attempt, "success": success, "reason": str(reason)})
+        return history
+
+    def _subfunction_trace_payload(self, step_num, cursor, head=40, tail=40):
+        """Return trace records emitted since a sub-function-entry cursor."""
+        if cursor is None:
+            return []
+        if not hasattr(self, "_trace_buffer"):
+            self._trace_buffer = {}
+        trace = self._trace_buffer.get(step_num, [])[cursor[0]:]
+        if len(trace) <= head + tail:
+            return trace
+        omitted = len(trace) - head - tail
+        return trace[:head] + [{"elided": f"... {omitted} trace entries omitted ..."}] + trace[-tail:]
+
+    def _subfunction_log_payload(self, step_num, cursor):
+        """Return log records emitted since a sub-function-entry cursor."""
+        if cursor is None:
+            return []
+        if not hasattr(self, "_log_buffer"):
+            self._log_buffer = {}
+        return self._log_buffer.get(step_num, [])[cursor[1]:]
+
+    def _record_subfunction_refinement(self, step_num, skill_name, attempt, last_result,
+                                       refined, note="", code=None, failed_skill_name=None,
+                                       selected_skill_name=None, call_stack=None):
+        """Persist one focused sub-function refinement attempt."""
+        reason = (
+            last_result[1]
+            if isinstance(last_result, (tuple, list)) and len(last_result) >= 2
+            else ""
+        )
+        record = {
+            "step_num": step_num,
+            "ts": time.time(),
+            "skill_name": skill_name,
+            "attempt": attempt,
+            "trigger_reason": str(reason),
+            "refined": bool(refined),
+            "note": note,
+        }
+        if failed_skill_name is not None:
+            record["failed_skill_name"] = failed_skill_name
+        if selected_skill_name is not None:
+            record["selected_skill_name"] = selected_skill_name
+        if call_stack is not None:
+            record["call_stack"] = call_stack
+        if code is not None:
+            record["code"] = code
+        self._append_jsonl("subfunction_refinements.jsonl", record, step_num)
+
+    def _subfunction_refinement_candidates(self, failed_skill_name, call_stack):
+        """Return generated stack frames with source available for selectable refinement."""
+        frames = call_stack or [{
+            "skill_name": failed_skill_name,
+            "args": [],
+            "kwargs": {},
+            "failed": True,
+        }]
+        candidates = []
+        seen = set()
+        for idx, frame in enumerate(frames):
+            name = str(frame.get("skill_name") or "")
+            if not name or name in seen:
+                continue
+            skill = self.skill_registry.skills.get(name)
+            if skill is None:
+                continue
+            seen.add(name)
+            candidates.append({
+                "index": idx,
+                "skill_name": name,
+                "args": frame.get("args", []),
+                "kwargs": frame.get("kwargs", {}),
+                "failed": bool(frame.get("failed")),
+                "code": skill.skill_code,
+            })
+        return candidates
+
+    def _parse_refinement_target(self, raw_response, default_skill_name):
+        """Extract the optional Target section from a focused refinement response."""
+        try:
+            parsed = parse_semi_formatted_text(raw_response or "")
+        except Exception:
+            return default_skill_name
+        target = str(parsed.get("target") or "").strip()
+        if not target:
+            return default_skill_name
+        target = target.replace("`", "").strip()
+        return target.splitlines()[0].strip()
+
+    def refine_subfunction(self, *, step_num, skill_name, args, kwargs, last_result,
+                           attempt, observation, trace_cursor=None, entry_skill=None,
+                           call_stack=None):
+        """Refine one failing generated sub-function in place and return its new callable."""
+        max_attempts = getattr(config, "subfunction_refine_max_attempts", 0)
+        if attempt >= max_attempts:
+            print(
+                f"Sub-function refine: {skill_name} — attempt budget exhausted "
+                f"({max_attempts} max)"
+            )
+            self._record_subfunction_refinement(
+                step_num, skill_name, attempt, last_result, refined=False,
+                note="attempt budget exhausted",
+                failed_skill_name=skill_name,
+                selected_skill_name=skill_name,
+                call_stack=call_stack,
+            )
+            return None
+
+        candidates = self._subfunction_refinement_candidates(skill_name, call_stack)
+        candidate_names = {c["skill_name"] for c in candidates}
+        if not candidates:
+            return None
+        skill = self.skill_registry.skills.get(skill_name)
+
+        failure_reason = ""
+        if isinstance(last_result, (tuple, list)) and len(last_result) >= 2:
+            failure_reason = str(last_result[1])
+
+        return_history = self._record_subfunction_return(
+            step_num, skill_name, attempt, last_result
+        )
+        sub_trace = self._subfunction_trace_payload(step_num, trace_cursor)
+        sub_log = self._subfunction_log_payload(step_num, trace_cursor)
+
+        print(
+            f"\nSub-function refine: {skill_name} "
+            f"(step {step_num}, attempt {attempt + 1}/{max_attempts})"
+        )
+        if call_stack:
+            print("Call stack: " + json.dumps(
+                [{"skill_name": f.get("skill_name"), "args": f.get("args", []),
+                  "kwargs": f.get("kwargs", {}), "failed": bool(f.get("failed"))}
+                 for f in call_stack],
+                ensure_ascii=False,
+            ))
+        print(f"Call args: {json.dumps({'args': args, 'kwargs': kwargs}, ensure_ascii=False)}")
+        print(f"Failure: {failure_reason or last_result}")
+        if return_history:
+            print(f"Return history: {json.dumps(return_history, ensure_ascii=False)}")
+        if sub_log:
+            print(f"Sub-function log ({len(sub_log)} notes): "
+                  f"{json.dumps(sub_log, ensure_ascii=False)}")
+        if sub_trace:
+            print(f"Sub-function trace ({len(sub_trace)} entries)")
+
+        parent_function_name = entry_skill or ""
+        parent_function_code = ""
+        if entry_skill:
+            parent = self.skill_registry.skills.get(entry_skill)
+            if parent is not None:
+                parent_function_code = parent.skill_code
+
+        self.gm.pause_game()
+        try:
+            focused_params = {
+                "task_description": self.task_description,
+                "basic_knowledge": format_basic_knowledge(),
+                "subfunction_name": skill_name,
+                "subfunction_code": skill.skill_code if skill is not None else "",
+                "call_stack": [
+                    {"skill_name": f.get("skill_name"), "args": f.get("args", []),
+                     "kwargs": f.get("kwargs", {}), "failed": bool(f.get("failed"))}
+                    for f in (call_stack or [])
+                ],
+                "candidate_functions": candidates,
+                "parent_function_name": parent_function_name,
+                "parent_function_code": parent_function_code,
+                "subfunction_action": self._format_subfunction_action(
+                    skill_name, args, kwargs
+                ),
+                "call_args": {"args": args, "kwargs": kwargs},
+                "failure_reason": failure_reason,
+                "attempt": attempt + 1,
+                "observation": observation,
+                "skill_library": self.skill_library,
+                "subfunction_execution_trace": sub_trace,
+                "subfunction_log": sub_log,
+                "subfunction_return_history": return_history,
+            }
+            result = plan_once(
+                params=focused_params,
+                template_str=self._subfunction_template,
+                llm_provider=self.llm_provider,
+            )
+            self._log_usage(step_num, result.usage)
+        finally:
+            self.gm.unpause_game()
+
+        refined_code = result.program["code"] if result.program else ""
+        if result.error:
+            print(f"Sub-function refine LLM/parse error: {result.error}")
+        if result.reasoning:
+            print(f"Sub-function Refinement Reasoning:\n {result.reasoning}")
+        selected_skill_name = self._parse_refinement_target(result.raw_response, skill_name)
+        if selected_skill_name not in candidate_names:
+            note = (
+                f"model selected invalid target {selected_skill_name!r}; "
+                f"valid targets: {sorted(candidate_names)}"
+            )
+            print(f"Sub-function refine: {skill_name} — {note}")
+            self._record_subfunction_refinement(
+                step_num, selected_skill_name, attempt, last_result, refined=False,
+                note=note,
+                failed_skill_name=skill_name,
+                selected_skill_name=selected_skill_name,
+                call_stack=call_stack,
+            )
+            return None
+        if not refined_code:
+            print(f"Sub-function refine: {selected_skill_name} — no program returned")
+            self._record_subfunction_refinement(
+                step_num, selected_skill_name, attempt, last_result, refined=False,
+                note=result.error or "model returned no program",
+                failed_skill_name=skill_name,
+                selected_skill_name=selected_skill_name,
+                call_stack=call_stack,
+            )
+            return None
+        returned_name = result.program.get("name") if result.program else None
+        if returned_name and returned_name != selected_skill_name:
+            note = (
+                f"model selected {selected_skill_name!r} but returned "
+                f"function {returned_name!r}"
+            )
+            print(f"Sub-function refine: {skill_name} — {note}")
+            self._record_subfunction_refinement(
+                step_num, selected_skill_name, attempt, last_result, refined=False,
+                note=note,
+                failed_skill_name=skill_name,
+                selected_skill_name=selected_skill_name,
+                call_stack=call_stack,
+            )
+            return None
+
+        register_success, register_info = self.gm.add_new_skill(skill_code=refined_code)
+        if not register_success:
+            print(f"Sub-function refine: {selected_skill_name} — registration failed: {register_info}")
+            self._record_subfunction_refinement(
+                step_num, selected_skill_name, attempt, last_result, refined=False,
+                note=register_info,
+                failed_skill_name=skill_name,
+                selected_skill_name=selected_skill_name,
+                call_stack=call_stack,
+            )
+            return None
+
+        self._refresh_skill_library()
+        self._record_subfunction_refinement(
+            step_num, selected_skill_name, attempt, last_result, refined=True,
+            note=result.reasoning, code=refined_code,
+            failed_skill_name=skill_name,
+            selected_skill_name=selected_skill_name,
+            call_stack=call_stack,
+        )
+        print(f"Sub-function refine: {selected_skill_name} — refined, retrying")
+        print(f"Refined program:\n{refined_code}")
+        return {
+            "skill_name": selected_skill_name,
+            "skill_function": self.skill_registry.skills[selected_skill_name].skill_function,
+        }
 
     def _previous_execution_trace_payload(self, head=60, tail=60):
         """Return the previous execution's trace (ordered) for <$previous_execution_trace$>.
@@ -450,10 +762,11 @@ class StalleyAgent():
             if not register_success:
                 logger.warn(f"Reused skill registration failed: {register_info}; falling back to LLM.")
                 return None
-            created_skill, _ = self.skill_registry.convert_code_to_skill_info(program)
             self._refresh_skill_library()
 
         skill_steps = actions or [""]
+        if program and skill_steps and skill_steps[0]:
+            created_skill, _ = self.skill_registry.convert_expression_to_skill(skill_steps[0])
         actions_str = "[" + ",".join(skill_steps) + "]" if len(skill_steps) > 1 else str(skill_steps[0])
         reasoning = f"(reused from {artifact.get('id')}; no LLM call)"
         print(f"Actions:\n {actions_str}")
@@ -535,10 +848,11 @@ class StalleyAgent():
             if not register_success:
                 logger.warn(f"Generated skill registration failed: {register_info}")
             else:
-                created_skill, _ = self.skill_registry.convert_code_to_skill_info(program)
                 self._refresh_skill_library()
 
         skill_steps = result.actions or [""]
+        if program and register_success and skill_steps and skill_steps[0]:
+            created_skill, _ = self.skill_registry.convert_expression_to_skill(skill_steps[0])
 
         if len(skill_steps) > 1:
             actions = "[" + ",".join(skill_steps) + "]"

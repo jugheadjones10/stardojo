@@ -28,6 +28,14 @@ io_env = IOEnvironment()
 
 
 SKILLS = {}
+
+
+def subtask(skill):
+    """Mark a generated function as a subtask-level operation."""
+    setattr(skill, "_stardojo_is_subtask", True)
+    return skill
+
+
 def register_skill(name):
     def decorator(skill):
 
@@ -51,6 +59,14 @@ def register_skill(name):
         return skill_ins
 
     return decorator
+
+
+class _RefinementRetry(Exception):
+    """Internal signal used to retry a selected generated skill higher in the stack."""
+
+    def __init__(self, target_skill: str):
+        super().__init__(target_skill)
+        self.target_skill = target_skill
 
 
 class SkillRegistry():
@@ -371,8 +387,10 @@ class SkillRegistry():
             if hasattr(executer, skill_name):
                 skill_response = getattr(executer, skill_name)(*positional, **skill_params)
             else:
-                namespace = self._build_execution_namespace(executer)
+                namespace = self._build_execution_namespace(executer, entry_skill=skill_name)
                 skill_response = namespace[skill_name](*positional, **skill_params)
+        except AssertionError as e:
+            skill_response = self._assertion_failure_result(e)
         except Exception as e:
             logger.error(f"Error executing skill {skill_name}: {e}")
             raise e
@@ -380,8 +398,8 @@ class SkillRegistry():
         return skill_response
 
 
-    def _build_execution_namespace(self, executer) -> Dict[str, Any]:
-        namespace = {"__builtins__": __builtins__}
+    def _build_execution_namespace(self, executer, entry_skill=None) -> Dict[str, Any]:
+        namespace = {"__builtins__": __builtins__, "subtask": subtask}
 
         for attr_name in dir(executer):
             if attr_name.startswith("_"):
@@ -395,7 +413,165 @@ class SkillRegistry():
             if skill_name not in namespace:
                 exec(skill.skill_code, namespace)
 
+        refiner = getattr(executer, "_refiner", None)
+        cursor_fn = getattr(executer, "_trace_cursor", None)
+        call_stack = []
+        if refiner is not None:
+            for skill_name in list(self.skills.keys()):
+                if skill_name in getattr(self, "skill_registered", {}):
+                    continue
+                if skill_name not in namespace:
+                    continue
+                namespace[skill_name] = self._wrap_refinable(
+                    skill_name,
+                    namespace,
+                    refiner,
+                    cursor_fn,
+                    entry_skill,
+                    call_stack,
+                    allow_refine=(skill_name != entry_skill),
+                )
+
         return namespace
+
+    def _is_contract_failure(self, result) -> bool:
+        """Return True for the generated-skill (success, reason) failure contract."""
+        return isinstance(result, tuple) and len(result) >= 1 and not result[0]
+
+    def _assertion_failure_result(self, error) -> Tuple[bool, str]:
+        """Convert generated assertion failures into the standard skill failure contract."""
+        message = str(error).strip() or "Assertion failed"
+        return (False, f"assertion_failed: {message}")
+
+    def _is_assertion_failure(self, result) -> bool:
+        """Return True when a result came from a generated assertion failure."""
+        return (
+            isinstance(result, tuple)
+            and len(result) >= 2
+            and isinstance(result[1], str)
+            and result[1].startswith("assertion_failed:")
+        )
+
+    def _has_subtask_decorator(self, skill_code: str) -> bool:
+        """Return True when the top-level generated function has @subtask."""
+        try:
+            tree = ast.parse(skill_code)
+        except SyntaxError:
+            return False
+
+        for node in tree.body:
+            if not isinstance(node, ast.FunctionDef):
+                continue
+            for decorator in node.decorator_list:
+                if isinstance(decorator, ast.Name) and decorator.id == "subtask":
+                    return True
+            return False
+        return False
+
+    def _is_subtask_skill(self, name: str) -> bool:
+        """Return True for generated skills explicitly marked with @subtask."""
+        skill = self.skills.get(name)
+        return skill is not None and self._has_subtask_decorator(skill.skill_code)
+
+    def _should_refine_result(self, name, result, allow_refine) -> bool:
+        """Return True when a generated result should trigger focused refinement."""
+        if not allow_refine:
+            return False
+        if self._is_assertion_failure(result):
+            return True
+        if not self._is_subtask_skill(name):
+            return False
+        return self._is_contract_failure(result)
+
+    def _call_stack_frame(self, name, args, kwargs):
+        """Return the LLM-facing frame for one generated-skill invocation."""
+        return {
+            "skill_name": name,
+            "args": list(args),
+            "kwargs": dict(kwargs),
+        }
+
+    def _selected_refinement_target(self, refined, default_name):
+        """Normalize old callable and new dict refiner return values."""
+        if isinstance(refined, dict):
+            return refined.get("skill_name") or default_name
+        return default_name
+
+    def _wrap_refinable(self, name, namespace, refiner, cursor_fn, entry_skill=None,
+                        call_stack=None, allow_refine=True):
+        """Wrap a generated skill so selected stack frames can be refined and retried."""
+        func = namespace[name]
+
+        def wrapper(*args, **kwargs):
+            cursor = cursor_fn() if cursor_fn is not None else None
+            current = func
+            stack = call_stack if call_stack is not None else []
+            frame = self._call_stack_frame(name, args, kwargs)
+            stack.append(frame)
+            try:
+                attempt = 0
+                while True:
+                    try:
+                        result = current(*args, **kwargs)
+                    except AssertionError as e:
+                        result = self._assertion_failure_result(e)
+                    except _RefinementRetry as retry:
+                        if retry.target_skill != name:
+                            raise
+                        exec(self.skills[name].skill_code, namespace)
+                        current = namespace[name]
+                        namespace[name] = self._wrap_refinable(
+                            name,
+                            namespace,
+                            refiner,
+                            cursor_fn,
+                            entry_skill,
+                            stack,
+                            allow_refine=allow_refine,
+                        )
+                        attempt += 1
+                        continue
+
+                    if not self._should_refine_result(name, result, allow_refine):
+                        return result
+
+                    stack[-1]["failed"] = True
+                    refined = refiner(
+                        name,
+                        list(args),
+                        dict(kwargs),
+                        result,
+                        attempt,
+                        cursor,
+                        entry_skill,
+                        [dict(frame) for frame in stack],
+                    )
+                    stack[-1].pop("failed", None)
+                    if refined is None:
+                        return result
+
+                    selected_name = self._selected_refinement_target(refined, name)
+                    if selected_name != name:
+                        raise _RefinementRetry(selected_name)
+
+                    # The refined function must execute inside this shared namespace so its body
+                    # resolves primitives and sibling generated skills exactly like the entry skill.
+                    exec(self.skills[name].skill_code, namespace)
+                    current = namespace[name]
+                    namespace[name] = self._wrap_refinable(
+                        name,
+                        namespace,
+                        refiner,
+                        cursor_fn,
+                        entry_skill,
+                        stack,
+                        allow_refine=allow_refine,
+                    )
+                    attempt += 1
+            finally:
+                stack.pop()
+
+        return wrapper
 
 
     def execute_nop_skill(self):
@@ -463,10 +639,11 @@ class SkillRegistry():
 
         info = None
 
-        if skill_code.count('(') < 2:
-            info = "Skill code contains no functionality."
-            logger.error(info)
-            return True, info
+        # This rejects some simple sibling helper functions defined by the LLM, so we comment it out for now.
+        # if skill_code.count('(') < 2:
+        #     info = "Skill code contains no functionality."
+        #     logger.error(info)
+        #     return True, info
 
         skill_code = lower_func_name(skill_code)
         skill_name, _ = self.convert_code_to_skill_info(skill_code)
@@ -484,6 +661,16 @@ class SkillRegistry():
 
         if overwrite:
             if skill_name in self.skills:
+                if (
+                    self._is_subtask_skill(skill_name)
+                    and not self._has_subtask_decorator(skill_code)
+                ):
+                    info = (
+                        f"Skill '{skill_name}' is a @subtask function; "
+                        "the replacement must keep the @subtask decorator."
+                    )
+                    logger.error(info)
+                    return False, info
                 self.delete_skill(skill_name)
                 logger.write(f"Skill '{skill_name}' will be overwritten.")
 
@@ -493,8 +680,9 @@ class SkillRegistry():
             return True, info
 
         try:
-            exec(skill_code)
-            skill = eval(skill_name)
+            validation_namespace = {"subtask": subtask}
+            exec(skill_code, validation_namespace)
+            skill = validation_namespace[skill_name]
         except:
             info = "The skill code is invalid."
             logger.error(info)
@@ -518,6 +706,42 @@ class SkillRegistry():
         info = f"Skill '{skill_name}' has been registered."
         logger.write(info)
         return True, info
+
+
+    def _split_top_level_functions(self, code: str) -> List[Tuple[str, str]]:
+        """Return each top-level function definition in code with its isolated source."""
+        tree = ast.parse(code)
+        lines = code.splitlines()
+        functions = []
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef):
+                start_line = node.lineno
+                if node.decorator_list:
+                    start_line = min(decorator.lineno for decorator in node.decorator_list)
+                segment = "\n".join(lines[start_line - 1:node.end_lineno])
+                if segment:
+                    functions.append((node.name, segment))
+        return functions
+
+
+    def register_program_from_code(self, skill_code: str, overwrite = True) -> Tuple[bool, str]:
+        """Register every top-level function in a generated Program block as a skill."""
+        try:
+            functions = self._split_top_level_functions(skill_code)
+        except SyntaxError:
+            return self.register_skill_from_code(skill_code, overwrite=overwrite)
+
+        if len(functions) <= 1:
+            return self.register_skill_from_code(skill_code, overwrite=overwrite)
+
+        all_ok = True
+        first_info = ""
+        for _name, source in functions:
+            ok, info = self.register_skill_from_code(source, overwrite=overwrite)
+            if not ok and all_ok:
+                all_ok = False
+                first_info = info
+        return all_ok, (first_info or f"registered {len(functions)} functions")
 
 
     def delete_skill(self, skill_name: str) -> None:

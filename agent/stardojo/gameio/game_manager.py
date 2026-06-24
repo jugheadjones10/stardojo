@@ -112,7 +112,7 @@ class GameManager:
     def add_new_skill(self,
                       skill_code,
                       overwrite = True):
-        return self.skill_registry.register_skill_from_code(skill_code = skill_code, overwrite = overwrite)
+        return self.skill_registry.register_program_from_code(skill_code, overwrite=overwrite)
 
 
     def delete_skill(self, skill_name):

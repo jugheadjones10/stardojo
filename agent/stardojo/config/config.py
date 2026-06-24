@@ -32,6 +32,7 @@ class Config(metaclass=Singleton):
     DEFAULT_FIXED_TEMPERATURE_VALUE = 0.0
 
     DEFAULT_POST_ACTION_WAIT_TIME = 3 # Currently in use in multiple places with this value
+    DEFAULT_SUBFUNCTION_REFINE_MAX_ATTEMPTS = 3
 
     DEFAULT_MESSAGE_CONSTRUCTION_MODE = constants.MESSAGE_CONSTRUCTION_MODE_TRIPART
     DEFAULT_OCR_CROP_REGION = (380, 720, 1920, 1080) # x1, y1, x2, y2, from top left to bottom right
@@ -89,6 +90,10 @@ class Config(metaclass=Singleton):
 
         # Rolling action/skill history length surfaced in the planner prompt
         self.action_history_max_steps = 20
+
+        # Max focused LLM attempts to fix one failing generated sub-function before its
+        # failure propagates to the surrounding program. Set to 0 to disable refine-on-failure.
+        self.subfunction_refine_max_attempts = self.DEFAULT_SUBFUNCTION_REFINE_MAX_ATTEMPTS
 
         self.temperature = self.DEFAULT_TEMPERATURE
         self.seed = self.DEFAULT_SEED
