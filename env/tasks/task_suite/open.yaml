@@ -25,3 +25,15 @@ complete_spring_task_bundle:
       Complete the Spring Crops bundle in the Community Center Pantry. The player has already
       visited the Wizard and unlocked the Community Center bundle system. The Spring Foraging
       bundle has also already been completed, so the Pantry is already unlocked.
+    
+go_to_sleep_in_bed:
+  id: 2
+  object: null
+  quantity: 1
+  tool: null
+  save: save_new
+  init_commands: null
+  evaluator: human
+  difficulty: easy
+  instructions: >
+    Go to bed and sleep.
