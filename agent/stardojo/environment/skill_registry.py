@@ -725,7 +725,14 @@ class SkillRegistry():
 
 
     def register_program_from_code(self, skill_code: str, overwrite = True) -> Tuple[bool, str]:
-        """Register every top-level function in a generated Program block as a skill."""
+        """Register every top-level function in a generated Program block as a skill.
+
+        Registration is all-or-nothing: the entry skill resolves its sibling helpers through
+        the shared execution namespace, which only contains *registered* skills. Leaving the
+        entry skill registered while a helper failed validation would make the entry skill
+        raise NameError at call time, so on any failure we delete the skills this call already
+        added and report the failure.
+        """
         try:
             functions = self._split_top_level_functions(skill_code)
         except SyntaxError:
@@ -734,14 +741,16 @@ class SkillRegistry():
         if len(functions) <= 1:
             return self.register_skill_from_code(skill_code, overwrite=overwrite)
 
-        all_ok = True
-        first_info = ""
+        added = []
         for _name, source in functions:
+            before = set(self.skills)
             ok, info = self.register_skill_from_code(source, overwrite=overwrite)
-            if not ok and all_ok:
-                all_ok = False
-                first_info = info
-        return all_ok, (first_info or f"registered {len(functions)} functions")
+            if not ok:
+                for skill_name in added:
+                    self.delete_skill(skill_name)
+                return False, info
+            added.extend(set(self.skills) - before)
+        return True, f"registered {len(functions)} functions"
 
 
     def delete_skill(self, skill_name: str) -> None:

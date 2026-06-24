@@ -85,6 +85,11 @@ class StalleyAgent():
         self.history_max_steps = config.action_history_max_steps
         self.history = deque(maxlen=self.history_max_steps)
 
+        # Carries the reason the previous step's program was rejected at registration time (and
+        # thus never executed) into the next planning prompt, so the model fixes the program
+        # instead of silently regenerating the same rejected code. "" when the last program ran.
+        self._last_register_error = ""
+
         # Per-step monotonic counter for execution-trace entries, so the ordered timeline of
         # primitive calls within one program run survives (ts alone is too coarse).
         self._trace_seq = {}
@@ -622,10 +627,17 @@ class StalleyAgent():
         return records
 
     def _task_status_note(self):
-        """Derive the corrective directive from the MOST RECENT program result.
+        """Derive the corrective directive for the next planning step.
 
-        Returns "" (so the renderer drops the <$task_status_note$> paragraph) unless the last
-        program claimed success while the checker reported the task still incomplete."""
+        Returns "" (so the renderer drops the <$task_status_note$> paragraph) unless there is
+        something actionable to correct. A registration failure takes priority: the previous
+        program never ran, so the model must fix and resubmit it before anything else."""
+        if self._last_register_error:
+            return (
+                "IMPORTANT: your previous program was REJECTED at registration and was NOT "
+                f"executed. Reason: {self._last_register_error} Fix the program and resubmit it."
+            )
+
         results = self._program_results_payload()
         if not results:
             return ""
@@ -848,11 +860,18 @@ class StalleyAgent():
             register_success, register_info = self.gm.add_new_skill(skill_code=program)
             if not register_success:
                 logger.warn(f"Generated skill registration failed: {register_info}")
+                self._last_register_error = register_info
             else:
+                self._last_register_error = ""
                 self._refresh_skill_library()
 
         skill_steps = result.actions or [""]
-        if program and register_success and skill_steps and skill_steps[0]:
+        if program and not register_success:
+            # The planned actions call into the program we just failed to register; executing
+            # them would hit a missing entry skill or a missing sibling helper. Skip execution;
+            # _task_status_note surfaces the registration error to the next planning step.
+            skill_steps = [""]
+        elif program and register_success and skill_steps and skill_steps[0]:
             created_skill, _ = self.skill_registry.convert_expression_to_skill(skill_steps[0])
 
         if len(skill_steps) > 1:
