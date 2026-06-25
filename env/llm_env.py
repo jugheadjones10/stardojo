@@ -281,9 +281,13 @@ class StarDojoLLM(StarDojo):
         inventory = obs['inventory']
         new_inventory = []
         for i, item in enumerate(inventory):
-            name = item['name'] if 'name' in item else item['Name']
-            quantity = item['quantity'] if 'quantity' in item else item['Quantity']
-            new_inventory.append({"slot_index": i, "name": name, "quantity": quantity})
+            new_item = {"slot_index": i, "name": item["name"], "quantity": item["quantity"]}
+            # waterleft/watercapacity are only present on watering cans (None otherwise).
+            if item.get("waterleft") is not None:
+                new_item["water_left"] = item["waterleft"]
+            if item.get("watercapacity") is not None:
+                new_item["water_capacity"] = item["watercapacity"]
+            new_inventory.append(new_item)
 
         obs['inventory'] = new_inventory
 

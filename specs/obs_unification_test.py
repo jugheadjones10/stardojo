@@ -56,8 +56,9 @@ def _raw_obs():
             },
         ],
         "inventory": [
-            {"name": "Axe", "quantity": 1},
-            {"name": None, "quantity": None},
+            {"name": "Axe", "quantity": 1, "waterleft": None, "watercapacity": None},
+            {"name": "Watering Can", "quantity": 1, "waterleft": 23, "watercapacity": 40},
+            {"name": None, "quantity": None, "waterleft": None, "watercapacity": None},
         ],
         "time": "0600",
         "screenshot": object(),  # stand-in for the non-serializable numpy array
@@ -81,7 +82,14 @@ def test_process_obs_produces_structured_serializable_obs():
     # inventory: list of slot dicts (empty slot -> name/quantity None)
     assert obs["inventory"] == [
         {"slot_index": 0, "name": "Axe", "quantity": 1},
-        {"slot_index": 1, "name": None, "quantity": None},
+        {
+            "slot_index": 1,
+            "name": "Watering Can",
+            "quantity": 1,
+            "water_left": 23,
+            "water_capacity": 40,
+        },
+        {"slot_index": 2, "name": None, "quantity": None},
     ]
     # time stays human-readable
     assert obs["time"] == "6:00 AM"
