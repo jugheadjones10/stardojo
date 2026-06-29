@@ -187,6 +187,16 @@ def _raw_light_payload():
         ],
         "Crops": [], "Exits": [], "Buildings": [], "Furnitures": [],
         "NPCs": [], "ShopCounters": [], "CurrentMenuData": {"type": "No Menu"},
+        "CommunityCenterScrolls": [
+            {
+                "areaId": 0,
+                "areaName": "Pantry",
+                "noteTile": "14, 5",
+                "interactionTile": "14, 6",
+                "directionToFace": "up",
+                "areaComplete": False,
+            },
+        ],
         "MetaData": {"ViewportSize": [1280, 720], "LocationName": "Farm", "MapSize": [80, 65]},
         "ScreenShot": None,
     })
@@ -214,6 +224,16 @@ def test_get_state_obs_is_serializable_without_screenshot():
     assert obs["location"] == "Farm"
     # map_size is plumbed from MetaData.MapSize so the planner can bound waypoint grids.
     assert obs["map_size"] == [80, 65]
+    assert obs["community_center_scrolls"] == [
+        {
+            "area_id": 0,
+            "area_name": "Pantry",
+            "note_tile": [14, 5],
+            "interaction_tile": [14, 6],
+            "direction_to_face": "up",
+            "area_complete": False,
+        },
+    ]
     assert env.action_proxy.last_message_size == 3
     assert isinstance(obs["inventory"], list)
 
@@ -279,9 +299,15 @@ def test_event_state_survives_task_filtering():
     from obs_profiles import filter_obs_for_task, CORE_KEYS
 
     assert "event_state" in CORE_KEYS
+    assert "community_center_scrolls" in CORE_KEYS
     filtered = filter_obs_for_task(
-        {"event_state": {"passing_out": True}, "npcs": []},
+        {
+            "event_state": {"passing_out": True},
+            "community_center_scrolls": [{"area_name": "Pantry"}],
+            "npcs": [],
+        },
         task_type="farming",
         enabled=True,
     )
     assert filtered["event_state"] == {"passing_out": True}
+    assert filtered["community_center_scrolls"] == [{"area_name": "Pantry"}]

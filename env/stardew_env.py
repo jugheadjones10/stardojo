@@ -357,7 +357,17 @@ class StarDojo(gym.Env):
             for exit in obs["Exits"]
         ]
 
-
+        community_center_scrolls = [
+            {
+                "area_id": scroll["areaId"],
+                "area_name": scroll["areaName"],
+                "note_tile": _parse_vec2(scroll["noteTile"]),
+                "interaction_tile": _parse_vec2(scroll["interactionTile"]),
+                "direction_to_face": scroll["directionToFace"],
+                "area_complete": scroll["areaComplete"],
+            }
+            for scroll in obs.get("CommunityCenterScrolls", [])
+        ]
         return_dict = obs
         return_dict.update({
             "health": str(obs["Player"]["Health"]),
@@ -399,6 +409,7 @@ class StarDojo(gym.Env):
             "npcs": obs["NPCs"],
             "shop_counters": obs["ShopCounters"],
             "current_menu": obs["CurrentMenuData"],
+            "community_center_scrolls": community_center_scrolls,
         })
         
         def lowercase_keys(d):

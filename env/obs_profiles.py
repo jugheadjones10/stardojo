@@ -20,7 +20,7 @@ CORE_KEYS = frozenset({
     "time", "day", "season",
     "health", "energy", "money", "exhausted", "event_state",
     "inventory", "chosen_item", "current_menu",
-    "surroundings",
+    "surroundings", "community_center_scrolls",
     "image_paths",   # mandatory: read directly in run_planning
     "action",
 })
