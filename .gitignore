@@ -229,3 +229,13 @@ env/logs/evaluations.npz
 # Local scratch artifacts
 Stardojo.pdf
 env/screen_shot_buffer/
+
+# Vite dependency pre-bundle cache
+viewer/frontend/.vite/
+
+# dotnet-trace perf captures
+*.nettrace
+*.speedscope.json
+
+# Save backups from the pause-fix editing workflow
+*.bak_pausefix

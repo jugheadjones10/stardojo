@@ -121,6 +121,49 @@ class OpenRouterProvider(OpenAIProvider):
 
         return kwargs
 
+    def _message_from_response(self, response: Any, model: str) -> str:
+        """Extract the assistant message, raising a *clear* error when the response is unusable.
+
+        OpenRouter returns HTTP 200 even when the upstream provider fails or the answer is
+        incomplete:
+          * the failure is carried as a top-level ``error`` object (``choices`` absent/empty);
+          * the response is *truncated* (``finish_reason == "length"``) because the model hit
+            ``max_completion_tokens`` mid-output. Whatever content came back is cut off, often
+            mid-token/mid-bracket, so it will not parse as a program/actions block and would
+            otherwise surface downstream as a cryptic ``SyntaxError`` (e.g. "'[' was never
+            closed"). We fail fast here with an actionable message instead;
+          * the content is empty for some other reason (content filter, etc.).
+
+        Reading ``response.choices[0]`` blindly turns these into an opaque
+        ``'NoneType' is not subscriptable``, so we detect them here and surface what happened.
+        """
+        error = getattr(response, "error", None)
+        if error:
+            raise RuntimeError(f"OpenRouter returned an error for {model}: {error}")
+
+        choices = getattr(response, "choices", None)
+        if not choices:
+            raise RuntimeError(
+                f"OpenRouter returned no choices for {model} (response={response!r})."
+            )
+
+        choice = choices[0]
+        finish_reason = getattr(choice, "finish_reason", None)
+        message = getattr(getattr(choice, "message", None), "content", None)
+
+        if finish_reason == "length":
+            raise RuntimeError(
+                f"OpenRouter response from {model} was truncated (finish_reason='length'): the "
+                "model hit max_completion_tokens before finishing. Raise MAX_TOKENS, or have the "
+                "model emit shorter output (e.g. generate waypoints programmatically instead of "
+                "hardcoding long coordinate lists)."
+            )
+        if not message:
+            raise RuntimeError(
+                f"OpenRouter returned empty content for {model} (finish_reason={finish_reason!r})."
+            )
+        return message
+
     def _response_info(self, response: Any, model: str) -> Dict[str, Any]:
         usage = response.usage
         return {
@@ -169,7 +212,7 @@ class OpenRouterProvider(OpenAIProvider):
                 logger.error("Failed to get a response from OpenRouter. Try again.")
                 logger.double_check()
 
-            message = response.choices[0].message.content
+            message = self._message_from_response(response, model)
             info = self._response_info(response, model)
 
             logger.write(f"Response received from {model} via OpenRouter.")
@@ -213,7 +256,7 @@ class OpenRouterProvider(OpenAIProvider):
                 logger.error("Failed to get a response from OpenRouter. Try again.")
                 logger.double_check()
 
-            message = response.choices[0].message.content
+            message = self._message_from_response(response, model)
             info = self._response_info(response, model)
 
             logger.write(f"Response received from {model} via OpenRouter.")

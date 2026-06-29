@@ -2098,3 +2098,14 @@ upgrade_to_rancher:
   init_commands: null
   evaluator: profession
   difficulty: hard
+
+clear_all_debris_in_farm:
+  id: 210
+  object: Debris
+  quantity: 1009
+  tool: Scythe, Pickaxe, Axe
+  save: save_new
+  init_commands: ['set_stamina(amount=50)']
+  evaluator: clear
+  difficulty: hard
+

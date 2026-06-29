@@ -990,6 +990,8 @@ harness restores a pristine template on every run. In
 
 ### Fix A — flip the flag in the template saves (no rebuild)
 
+> **Changelog & editing workflow:** see [`env/tasks/saves/README.md`](../../env/tasks/saves/README.md).
+
 Edit the source saves the harness copies in, so every run loads with the option already off.
 Each `save_*/<name>/<name>` file is single-line XML with exactly one occurrence:
 
@@ -1001,10 +1003,15 @@ Do it for every template you run (`save_new`, `save_farming`, `save_quests`), ba
 and re-validate it parses as XML. This is the quick fix and needs no .NET toolchain; it only
 affects the edited saves.
 
-### Fix B — re-apply it after load in the mod (durable)
+### Fix B — re-apply after load in the mod (not implemented)
 
-The robust fix re-applies the option once the save's options have loaded, via SMAPI's
-`GameLoop.SaveLoaded` event:
+An alternative is to subscribe to SMAPI's `GameLoop.SaveLoaded` and force the option back to
+`false` after every load. **This repo does not do that** — only the one-shot `Entry()` line
+above exists, and save load overwrites it. Template XML (Fix A) is the supported approach;
+checkpoint bundled saves should carry the same `<pauseWhenOutOfFocus>false</pauseWhenOutOfFocus>`
+patch if you capture mid-run state.
+
+Reference implementation if you ever want it:
 
 ```csharp
 // Entry(): subscribe
@@ -1012,13 +1019,9 @@ helper.Events.GameLoop.SaveLoaded += OnSaveLoaded;
 
 private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
 {
-    // The save just clobbered Game1.options; force the live value back to false.
     Game1.options.pauseWhenOutOfFocus = false;
 }
 ```
-
-This survives any save and needs no per-file editing, but requires rebuilding the mod
-(`dotnet build -c Release`, .NET 6 SDK).
 
 > Tell-tale sign the option reverted to `true`: on macOS the clip looks otherwise correct
 > (Quartz still grabs pixels) but the game is **frozen** during the execution window.
@@ -1107,10 +1110,10 @@ actions (walking, using a tool, a menu opening, etc.).
   different-size/DPI monitor mid-run no longer breaks writes (`Failed to write frame`); those
   frames are just scaled into the original geometry.
 - **The game must not pause when unfocused** (Edit 8). Stardew's "Pause when window is inactive"
-  freezes execution while the agent has focus elsewhere, so clips capture a frozen game. Flip
+  freezes execution while the agent has focus elsewhere, so clips capture a frozen game. Set
   `pauseWhenOutOfFocus` off in the **template** saves under `env/tasks/saves/` (the harness
-  restores templates each run, so editing the live save does nothing) and/or re-apply it on
-  `SaveLoaded` in the mod.
+  restores templates each run, so editing the live save does nothing). Checkpoint bundled saves
+  need the same flag in their save XML. The mod's `Entry()` line does not survive load.
 - **This sets up, but doesn't yet use, `step_exec_start`.** Per-action seek ranges are
   computed in the backend (a later step) from the log's `Executing skill` timestamps
   relative to `step_exec_start`.

@@ -4,6 +4,8 @@ from env.tasks.utils.init_task import *
 
 
 class Combat(TaskBase):
+    task_type = "combat"
+
     def evaluate(self, obs, proxy: InitTaskProxy) -> dict:
         if self.last_obs is None:
             self.last_obs = obs

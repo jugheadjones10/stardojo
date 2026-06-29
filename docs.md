@@ -115,17 +115,29 @@ env_params = {
 
 The action space in StarDojo defines the actions agent can perform within the Stardew Valley environment. Each action corresponds to a registered skill function and supports a clear call template and parameter specification.
 
+Atomic actions are fire-and-forget and return `None`; they don't report whether the requested game effect occurred. Call `observe()` and check the relevant postcondition when an action's effect matters.
+
 Below is a list of available actions:
 
 ---
 
 ### 🔄 `move(x, y)`
 
-Move to the tile at position `(x, y)`.
+Move to the tile at relative offset `(x, y)` from the current player position.
 
 - **Parameters**:
-  - `x` (int): X-coordinate of the destination.
-  - `y` (int): Y-coordinate of the destination.
+  - `x` (int): Relative X offset of the destination.
+  - `y` (int): Relative Y offset of the destination.
+
+---
+
+### 🔄 `move_absolute(x, y)`
+
+Move to the absolute tile position `(x, y)` in the current location.
+
+- **Parameters**:
+  - `x` (int): Absolute X-coordinate of the destination tile.
+  - `y` (int): Absolute Y-coordinate of the destination tile.
 
 ---
 
@@ -168,6 +180,8 @@ Select an item from the inventory.
 ### 📜 `choose_option(option_index, quantity=None, direction=None)`
 
 Choose an option in a dialog or menu (e.g., shopping or interaction).
+For `JunimoNoteMenu`, use the ordered `current_menu.options` list exposed by
+`observe()`; the index is still 1-based, and `0` closes or backs out of the menu.
 
 - **Parameters**:
   - `option_index` (int): Index of the option (1-based). Use `0` to close the menu.
@@ -316,6 +330,8 @@ The observation space in StarDojo provides a structured and comprehensive snapsh
 - **`current_menu`** (`dict`)  
   Active UI menu details. May include:
   - `type`, `message`, `shopmenudata`, `animalsmenudata`, etc.
+  - For `JunimoNoteMenu`, `options` is the ordered list for `choose_option`;
+    bundle metadata is exposed under `bundles`.
 
 ---
 

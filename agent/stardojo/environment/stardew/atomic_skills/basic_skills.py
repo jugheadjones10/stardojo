@@ -11,13 +11,48 @@ PORT = 10783
 config = Config()
 logger = Logger()
 io_env = IOEnvironment()
-actionproxy = None 
+actionproxy = None
+obs_provider = None  # zero-arg callable injected by SkillExecutor; returns processed obs dict
+log_sink = None      # callable(message, level, fields) injected by SkillExecutor; persists a note
+
+
+@register_skill("observe")
+def observe():
+    """
+    Return the current observation dict - the exact same structure shown to you under
+    "Current observation (JSON)" in the prompt. Call template: observe()
+
+    Use it inside a program to read live game state and drive loops/conditionals; re-call
+    it after actions that change the world. Observe deliberately between actions rather
+    than in a tight busy loop.
+    """
+    return obs_provider()
+
+
+@register_skill("log")
+def log(message, level="info", **fields):
+    """
+    Record a structured note about the current execution so it is fed back to you on later
+    steps. Use it for anomalies, unknown-unknowns, unexpected branches, or any value worth
+    remembering. Call template: log(message=..., level=..., <extra keyed fields>)
+    For example:
+        - call log("could not reach the target stone") to record a plain note
+        - call log("blocked by obstacle", level="warn", tile=[3, 4], blocker="Boulder") to record a note with extra fields
+        - call log({"event": "harvested", "crop": "parsnip", "count": 3}) to record a structured object
+
+    Parameters:
+     - message: The note to record. A string, or any JSON-serializable object such as a dict.
+     - level: A short severity or category string such as "info", "warn", or "anomaly".
+     - fields: Any additional keyword arguments; each is stored verbatim as a JSON field.
+    """
+    return log_sink(message, level, fields)
 
 
 @register_skill("move")
 def move(x, y):
     """
-    Move to the position (x, y). Call template: move(x = ..., y = ...)
+    Move to the tile at relative offset (x, y) from the current player position.
+    Call template: move(x = ..., y = ...)
     For example:
         - call move(0, 1) to move to (0, 1)
         - call move(1, 0) to move to (1, 0)
@@ -27,6 +62,19 @@ def move(x, y):
      - y: The Y-coordinate of the destination of move action.
     """
     actionproxy.move(x, y)
+
+
+@register_skill("move_absolute")
+def move_absolute(x, y):
+    """
+    Move to the absolute tile position (x, y) in the current location.
+    Call template: move_absolute(x = ..., y = ...)
+
+    Parameters:
+     - x: The absolute X-coordinate of the destination tile in the current location.
+     - y: The absolute Y-coordinate of the destination tile in the current location.
+    """
+    actionproxy.move_absolute(x, y)
 
 
 # @register_skill("move_step")
@@ -68,6 +116,7 @@ def craft(item):
 
     Parameters:
      - item: The name of the item to craft. A string
+
     """
     message = f"craft%{item}"
     actionproxy._post_message(message)
@@ -175,6 +224,9 @@ def choose_option(option_index, quantity=None, direction=None):
         choose_option(2,1) to choose the second option with quantity 1
         choose_option(1,1,"in") to choose the first option with quantity 1 and direction in
         choose_option(1,1,"out") to choose the first option with quantity 1 and direction out
+        When current_menu.type is "JunimoNoteMenu", choose from current_menu.options using
+        the same 1-based option_index. Do not invent Junimo indexes; observe the menu and
+        select the listed option, such as "Open Spring Crops Bundle" or "Donate Parsnip".
 
     Parameters:
      - option_index: The index of the option to choose. This is an integer. 0 to close the menu, 1 to continue the chat.
@@ -256,9 +308,8 @@ def menu(option, menu_name):
     """
     if option == "close":
         actionproxy.exit_menu()
-    else:
-        if menu_name == "map":
-            actionproxy.open_map()
+    elif option == "open" and menu_name == "map":
+        actionproxy.open_map()
 
 
 #@register_skill("navigate")
@@ -278,6 +329,9 @@ def menu(option, menu_name):
 
 __all__ = [
     "move",
+    "move_absolute",
+    "observe",
+    "log",
     "craft",
     "use",
     "choose_item",
@@ -288,4 +342,3 @@ __all__ = [
     "menu",
     #"navigate"
 ]
-

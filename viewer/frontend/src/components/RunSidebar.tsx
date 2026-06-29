@@ -15,6 +15,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { StatusIcon } from "@/components/StatusBadge"
+import { ViewSwitch, type View } from "@/components/ViewSwitch"
 import { useRuns } from "@/lib/api"
 
 // Brand glyph that doubles as the expand affordance while collapsed: like ChatGPT,
@@ -42,9 +43,13 @@ function BrandToggle() {
 export function RunSidebar({
   selectedRun,
   onSelect,
+  view = "runs",
+  onViewChange,
 }: {
   selectedRun: string | null
   onSelect: (run: string) => void
+  view?: View
+  onViewChange?: (v: View) => void
 }) {
   const { data: runs, isLoading, error } = useRuns()
 
@@ -58,6 +63,7 @@ export function RunSidebar({
           </span>
           <SidebarTrigger className="ml-auto group-data-[collapsible=icon]:hidden" />
         </div>
+        {onViewChange && <ViewSwitch view={view} onChange={onViewChange} />}
       </SidebarHeader>
 
       <SidebarContent>

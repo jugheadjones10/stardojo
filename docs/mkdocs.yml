@@ -15,6 +15,7 @@ nav:
   - Benchmarking:
       - Running StarDojo: benchmarking/2_1_running.md
       - Configuration: benchmarking/2_2_config_files.md
+      - Template saves: benchmarking/2_3_template_saves.md
 
   - Action Space: action_space.md
 

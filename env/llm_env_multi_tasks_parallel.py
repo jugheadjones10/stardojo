@@ -365,7 +365,7 @@ class StarDojoLLM(StarDojo):
     def set_agent(self,):
         react_agent_config = {"llm_provider_config_path": self.llm_provider_config_path,
                               "embed_provider_config_path": self.embed_provider_config_path,
-                              "task_description": self.task.llm_description,
+                              "task_description": self.task.description_for_llm,
                               "use_self_reflection": self.use_self_reflection,
                               "use_task_inference": self.use_task_inference}
 
@@ -592,7 +592,6 @@ class StarDojoLLM(StarDojo):
 
                 self.agent.memory.update_info_history(res_params)
 
-                # assert self.observation_space.contains(self.obs)
                 info = {
                     "records": exec_info
                 }

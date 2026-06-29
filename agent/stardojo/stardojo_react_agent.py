@@ -20,6 +20,7 @@ from log_processor import process_log_messages
 from env.stardew_env import *
 import logging
 from env.env_constants import *
+from env.basic_knowledge import format_basic_knowledge
 
 from stardojo.provider import (
     StardewSelfReflectionPostprocessProvider,
@@ -264,6 +265,7 @@ class PipelineRunner():
                 }
         
         processed_params.update(obs)
+        processed_params["basic_knowledge"] = format_basic_knowledge()
 
         self.memory.update_info_history(processed_params)
 
@@ -367,6 +369,7 @@ class PipelineRunner():
                 "toolbar_information": obs['inventory']
             }
         processed_params.update(obs)
+        processed_params["basic_knowledge"] = format_basic_knowledge()
 
         self.memory.update_info_history(processed_params)
 

@@ -16,7 +16,8 @@ from stardojo import constants
 config = Config()
 logger = Logger()
 
-PROMPT_EXT = ".prompt"
+# Plain-text prompt templates. ``.md`` is the current convention.
+PROMPT_EXT = (".md")
 JSON_EXT = ".json"
 
 

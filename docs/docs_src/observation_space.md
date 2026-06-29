@@ -92,6 +92,8 @@ The observation space in StarDojo provides a structured and comprehensive snapsh
 - **`current_menu`** (`dict`)  
   Active UI menu details. May include:
   - `type`, `message`, `shopmenudata`, `animalsmenudata`, etc.
+  - For `JunimoNoteMenu`, `options` is the ordered list for `choose_option`;
+    bundle metadata is exposed under `bundles`.
 
 ---
 

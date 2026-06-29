@@ -3,6 +3,8 @@ from env.tasks.utils.obs_check import *
 
 
 class Social(TaskBase):
+    task_type = "social"
+
     def evaluate(self, obs, proxy) -> dict:
         if self.last_obs is None:
             self.last_obs = obs

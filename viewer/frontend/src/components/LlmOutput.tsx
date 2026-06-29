@@ -1,9 +1,23 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { CodeBlock } from "@/components/CodeBlock"
+import { CopyButton } from "@/components/CopyButton"
+import { SubfunctionRefinements } from "@/components/SubfunctionRefinements"
 import type { Step } from "@/lib/api"
 
 export function LlmOutput({ step }: { step: Step }) {
   return (
     <div className="space-y-4">
+      {step.plan && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">Plan</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed">{step.plan}</p>
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-medium">Reasoning</CardTitle>
@@ -24,14 +38,17 @@ export function LlmOutput({ step }: { step: Step }) {
                 </code>
               )}
             </CardTitle>
+            <CardAction>
+              <CopyButton text={step.program.code} label="Copy program" />
+            </CardAction>
           </CardHeader>
           <CardContent>
-            <pre className="overflow-auto rounded-md bg-muted p-3 text-xs leading-relaxed">
-              <code>{step.program.code}</code>
-            </pre>
+            <CodeBlock code={step.program.code} className="bg-muted" />
           </CardContent>
         </Card>
       )}
+
+      <SubfunctionRefinements refinements={step.refinements} />
 
       <Card>
         <CardHeader className="pb-2">

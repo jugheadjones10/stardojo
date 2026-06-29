@@ -32,6 +32,7 @@ class Config(metaclass=Singleton):
     DEFAULT_FIXED_TEMPERATURE_VALUE = 0.0
 
     DEFAULT_POST_ACTION_WAIT_TIME = 3 # Currently in use in multiple places with this value
+    DEFAULT_SUBFUNCTION_REFINE_MAX_ATTEMPTS = 3
 
     DEFAULT_MESSAGE_CONSTRUCTION_MODE = constants.MESSAGE_CONSTRUCTION_MODE_TRIPART
     DEFAULT_OCR_CROP_REGION = (380, 720, 1920, 1080) # x1, y1, x2, y2, from top left to bottom right
@@ -64,7 +65,7 @@ class Config(metaclass=Singleton):
         constants.SKILL_CONFIG_REGISTERED_SKILLS: None,
     }
 
-    skill_library_with_code = False
+    skill_library_with_code = True
 
     # Config for frame extraction
     VideoFrameExtractor_path = "./agent/res/tool/subfinder/VideoSubFinderWXW.exe"
@@ -82,8 +83,17 @@ class Config(metaclass=Singleton):
         self.max_turn_count = 20
         self.checkpoint_interval = 1
 
+        # Trim the prompt-facing observation to a per-task-type whitelist.
+        # Default OFF until validated; acts as a kill switch. See
+        # docs/task-observation-filtering-plan.md.
+        self.obs_filtering_enabled = False
+
         # Rolling action/skill history length surfaced in the planner prompt
         self.action_history_max_steps = 20
+
+        # Max focused LLM attempts to fix one failing generated sub-function before its
+        # failure propagates to the surrounding program. Set to 0 to disable refine-on-failure.
+        self.subfunction_refine_max_attempts = self.DEFAULT_SUBFUNCTION_REFINE_MAX_ATTEMPTS
 
         self.temperature = self.DEFAULT_TEMPERATURE
         self.seed = self.DEFAULT_SEED
@@ -94,7 +104,7 @@ class Config(metaclass=Singleton):
 
         # Default LLM parameters
         self.temperature = float(os.getenv("TEMPERATURE", self.temperature))
-        self.max_tokens = int(os.getenv("MAX_TOKENS", "8192"))
+        self.max_tokens = int(os.getenv("MAX_TOKENS", "16384"))
 
         # Memory parameters
         self.memory_backend = os.getenv("MEMORY_BACKEND", "local")
@@ -108,7 +118,6 @@ class Config(metaclass=Singleton):
         # Video
         self.video_fps = 8
         self.duplicate_frames = 1
-        self.frames_per_slice = 1000
 
         # Self-reflection image count
         self.max_images_in_self_reflection = 4
@@ -116,7 +125,12 @@ class Config(metaclass=Singleton):
         # Decision-making image count
         self.action_planning_image_num = 2
         self.number_of_execute_skills = 2
-        self.skill_library_with_code = False
+        self.skill_library_with_code = True
+
+        # Optional zero-token step-0 replay: a replay id (under replays/) or a path to a
+        # replay.json whose program + actions are injected as the first planning step's output,
+        # skipping that LLM call. Set by the runner from --reuse-from; None = plan normally.
+        self.reuse_from: str | None = None
 
         # OCR local checks
         self.ocr_fully_ban = True # whether to fully turn-off OCR checks

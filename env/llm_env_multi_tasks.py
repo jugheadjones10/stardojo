@@ -331,7 +331,7 @@ def run_stardojo_batch(
             react_agent = PipelineRunner(
                 llm_provider_config_path=llm_config_path,
                 embed_provider_config_path=embed_config_path,
-                task_description=task.llm_description,
+                task_description=task.description_for_llm,
                 use_self_reflection=False,
                 use_task_inference=False
             )

@@ -36,12 +36,15 @@ namespace observeSpaceTest
         private string? outputFilePath;
         private string? logFilePath;
 
+        // Current mod-log filename, shared by the instance LogToFile here and the static
+        // LogToFile helpers in Actions/ActionsAPI. Rotated per run in HandleMessageInMain so
+        // each run writes its own MyModLog_<timestamp>.txt instead of all runs appending to one
+        // ever-growing file (it had grown to ~200MB), which kept analyze_perf scoped to one run.
+        public static string LogFileName = "MyModLog.txt";
+
         private Vector2 targetTile;
 
-        private IReflectedMethod? drawMethod;
         private static int port = 10783;
-
-        private IModHelper? _helper;
 
         private static string mmapFilePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, $"shared_memory_{port}.bin");
 
@@ -51,15 +54,12 @@ namespace observeSpaceTest
             outputFilePath = Path.Combine(helper.DirectoryPath, "game_data.json");
             Monitor.Log($"mmapFilePath: {mmapFilePath}", LogLevel.Info);
 
-            logFilePath = Path.Combine(helper.DirectoryPath, "MyModLog.txt");
+            logFilePath = Path.Combine(helper.DirectoryPath, LogFileName);
 
             Global.mainMod = this;
-            _helper = helper;
 
             var harmony = new Harmony("com.xspadex.actionspace");
             harmony.PatchAll();
-
-            drawMethod = helper.Reflection.GetMethod(Game1.game1, "Draw", false);
 
             string[] args = Environment.GetCommandLineArgs();
             for (int i = 0; i < args.Length; i++)
@@ -91,12 +91,8 @@ namespace observeSpaceTest
             helper.Events.GameLoop.DayStarted += OnDayStarted;
             //helper.Events.Player.Warped += OnPlayerWarped;
             helper.Events.GameLoop.UpdateTicked += OnUpdateTicked;
-            // Loading a save overwrites Game1.options (incl. pauseWhenOutOfFocus) with the
-            // values stored in the save, undoing the Entry() set above. Re-apply it once the
-            // save has loaded so the game keeps ticking while its window is unfocused.
-            helper.Events.GameLoop.SaveLoaded += OnSaveLoaded;
             helper.Events.Display.MenuChanged += OnMenuChanged;
-            helper.Events.Input.ButtonPressed += this.OnButtonPressed;
+            helper.Events.Input.ButtonPressed += OnButtonPressed;
             helper.ConsoleCommands.Add("give_tool_1", "give the player a tool", giveTool);
             helper.ConsoleCommands.Add("tp_1", "teleport the player", tpPlayer);
             helper.ConsoleCommands.Add("fish_1", "start fishing", fish);
@@ -233,12 +229,10 @@ namespace observeSpaceTest
                         LogToFile($"return length：{returnedBytes.Length} bytes");
                         //byte[] sentSignal = Encoding.ASCII.GetBytes("sent");
                         //byte[] eofBytes = Encoding.ASCII.GetBytes("<EOF>");
-                        Console.WriteLine("time_point_13: " + DateTime.Now.ToString("HH:mm:ss.fff"));
                         await WriteToMemoryMappedFile(returnedBytes);
                         //await stream.WriteAsync(sentSignal, 0, sentSignal.Length);
                         //await stream.WriteAsync(eofBytes, 0, eofBytes.Length);
                         LogToFile($"written length：{returnedBytes.Length} bytes");
-                        Console.WriteLine("time_point_14: " + DateTime.Now.ToString("HH:mm:ss.fff"));
                     }
                     else
                     {
@@ -255,14 +249,23 @@ namespace observeSpaceTest
             }
         }
 
-        private async Task waitForReady(string methodName)
+        // Returns null once the game is interactable. Returns "busy:<reason>" if a
+        // blocking event is in progress and either (a) it is a known long event we should
+        // not wait out (pass-out, end-of-day save, level-up), or (b) the bounded wait
+        // budget is exhausted. Keeping the cap below the Python socket timeout (5s for
+        // non-move commands) means the caller gets an informative reply instead of a
+        // silent timeout.
+        private async Task<string?> waitForReady(string methodName)
         {
-            if (methodName == "resume" || methodName == "pause" || methodName == "observe" || methodName == "get_surroundings" || methodName == "load_game_record" || methodName == "observe_v2")
+            if (methodName == "resume" || methodName == "pause" || methodName == "observe" || methodName == "get_surroundings" || methodName == "load_game_record" || methodName == "save_game_record" || methodName == "observe_v2" || methodName == "observe_v2_light")
             {
-                return;
+                return null;
             }
 
             Monitor.Log($"now wait for ready!", LogLevel.Debug);
+            int waited = 0;
+            const int maxWaitTicks = 40;   // 40 * 100ms ≈ 4s, under the 5s socket timeout
+
             while (true)
             {
                 var usingTool = Game1.player.UsingTool;
@@ -273,31 +276,51 @@ namespace observeSpaceTest
                 var passingOut = Game1.player.FarmerSprite.isPassingOut();
                 var activeClickableMenu = Game1.activeClickableMenu;
                 var fading = Game1.fadeToBlack;
+
+                // Known long / unrecoverable-by-waiting events: bail immediately so the
+                // agent is told what is happening rather than blocking the full budget.
+                if (passingOut)
+                {
+                    Monitor.Log($"{methodName} not ready: passing out", LogLevel.Debug);
+                    return "busy:passing_out";
+                }
                 if (activeClickableMenu is StardewValley.Menus.SaveGameMenu)
                 {
-                    Monitor.Log($"waiting reason: activeClickableMenu {activeClickableMenu}", LogLevel.Debug);
-                    await Task.Delay(100);
-                    continue;
+                    Monitor.Log($"{methodName} not ready: SaveGameMenu", LogLevel.Debug);
+                    return "busy:menu:SaveGameMenu";
                 }
-
-
-//                var canExit = !usingTool && !isEating && !paused && !usingWeapon && !toolAnimation && !passingOut;
-//                var canExit = !usingTool && !isEating && !paused && !animating && !usingWeapon && !toolAnimation && !passingOut;
+                if (activeClickableMenu is StardewValley.Menus.LevelUpMenu)
+                {
+                    Monitor.Log($"{methodName} not ready: LevelUpMenu", LogLevel.Debug);
+                    return "busy:menu:LevelUpMenu";
+                }
 
                 var canExit = !usingTool && !paused && !usingWeapon && !toolAnimation && !passingOut && !fading;
-//                var canExit = !paused && !animating && !passingOut;
                 if (canExit)
                 {
-                    break;
+                    return null;
                 }
-                else
-                {
-                    Monitor.Log($"{methodName} waiting resaon: usingTool '{usingTool}'; isEating {isEating}; paused {paused}; usingWeapon {usingWeapon}; toolAnimation {toolAnimation}; passingOut {passingOut}; fading {fading}", LogLevel.Debug);
-                    await Task.Delay(100);
-                }
-            }
-            
 
+                if (waited++ >= maxWaitTicks)
+                {
+                    // Transient state (tool/weapon animation, brief fade) that did not
+                    // clear in time. Report it so the call fails fast and the agent can
+                    // re-observe and retry rather than eating a socket timeout.
+                    Monitor.Log($"{methodName} wait budget exhausted: usingTool '{usingTool}'; usingWeapon {usingWeapon}; toolAnimation {toolAnimation}; fading {fading}", LogLevel.Debug);
+                    if (fading)
+                    {
+                        return "busy:fading";
+                    }
+                    if (toolAnimation || usingWeapon || usingTool)
+                    {
+                        return "busy:using_tool";
+                    }
+                    return "busy:unknown";
+                }
+
+                Monitor.Log($"{methodName} waiting resaon: usingTool '{usingTool}'; isEating {isEating}; paused {paused}; usingWeapon {usingWeapon}; toolAnimation {toolAnimation}; passingOut {passingOut}; fading {fading}", LogLevel.Debug);
+                await Task.Delay(100);
+            }
         }
 
         private async Task<object?> HandleMessage(string message)
@@ -325,6 +348,17 @@ namespace observeSpaceTest
             var parts = message.Split('%');
             // TODO CheckValid
             string methodName = parts[0]; 
+
+            // Each run begins by loading its save via load_game_record, so use that as the
+            // per-run boundary: rotate to a fresh MyModLog_<timestamp>.txt here. logFilePath
+            // (instance LogToFile) and LogFileName (static LogToFile helpers) then both point
+            // at the new file for the rest of this run.
+            if (methodName == "load_game_record")
+            {
+                LogFileName = $"MyModLog_{DateTime.Now:yyyyMMdd_HHmmss}.txt";
+                logFilePath = Path.Combine(Helper.DirectoryPath, LogFileName);
+            }
+
             string[]? args = null;
             if (parts.Length > 1)
             {
@@ -337,9 +371,24 @@ namespace observeSpaceTest
             }
             LogToFile($"waiting for ready, method name：{methodName}");
 
-            await waitForReady(methodName);
+            // Phase timing for perf debugging: wait_ms isolates waitForReady's idle polling
+            // (governed by the 100ms Task.Delay) from exec_ms (the skill itself). One PERF line
+            // per command, joined to the Python boundary log by wall-clock timestamp.
+            var perfSw = System.Diagnostics.Stopwatch.StartNew();
+            var busy = await waitForReady(methodName);
+            long waitMs = perfSw.ElapsedMilliseconds;
+            if (busy != null)
+            {
+                LogToFile($"PERF,{DateTime.Now:HH:mm:ss.fff},{methodName},wait_ms={waitMs},exec_ms=0,busy=1");
+                LogToFile($"not ready, returning {busy} for method: {methodName}");
+                return busy;          // dispatcher writes "busy:<reason><EOF>"
+            }
             LogToFile($"method is ready, method name：{methodName}");
 
+            // exec_ms covers the synchronous Invoke AND, for async ActionsAPI methods, the awaited
+            // work below - that is where move/observe actually spend their time.
+            perfSw.Restart();
+            object? result = null;
             if (method != null)
             {
                 try
@@ -349,26 +398,26 @@ namespace observeSpaceTest
                         object[] parameters = new object[args.Length + 1];
                         Array.Copy(args, parameters, args.Length);
                         parameters[args.Length] = this;
-                        LogToFile($"invoking method with args, method name：{methodName}");
-
                         res = method.Invoke(null, parameters);
-                        LogToFile($"invoked method with args, method name：{methodName}");
-
                     }
                     else
                     {
-                        LogToFile($"invoking method without args, method name：{methodName}");
-
                         res = method.Invoke(null, new object[] { this });
-                        LogToFile($"invoked method without args, method name：{methodName}");
+                    }
 
+                    if (res is Task task && res.GetType().IsGenericType)
+                    {
+                        result = await (dynamic)task;
+                    }
+                    else
+                    {
+                        result = res;
                     }
                 }
                 catch (Exception ex)
                 {
                     Monitor.Log($"Error invoking method '{methodName}': {ex.Message}", LogLevel.Error);
                     LogToFile($"Error invoking method '{methodName}': {ex.Message}");
-
                 }
             }
             else
@@ -377,24 +426,9 @@ namespace observeSpaceTest
                 LogToFile($"No such method '{methodName}' found in ActionsAPI or InitTaskAPI");
             }
 
-//            if (methodName == "resume" || methodName == "observe" || methodName == "get_surroundings" || methodName == "pause")
-//            {
-//                return res;
-//            }
+            LogToFile($"PERF,{DateTime.Now:HH:mm:ss.fff},{methodName},wait_ms={waitMs},exec_ms={perfSw.ElapsedMilliseconds}");
+            return result;
 
-//            if (methodName == "observe" )
-//            {
-//                return res;
-//            }
-
-            if (res is Task task && res.GetType().IsGenericType)
-            {
-                Monitor.Log($"{methodName} waiting resaon: await new task {task}", LogLevel.Debug);
-                var asyncValue = await (dynamic)task;
-                return asyncValue;
-            }
-            return res;
-            
         }
 
         private void getMousePos(string command, string[] args)
@@ -718,13 +752,6 @@ namespace observeSpaceTest
             Actions.recordDayStart();
         }
 
-        private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
-        {
-            // The save just clobbered Game1.options; force the live value back to false so the
-            // game does not pause/freeze while running unfocused under the agent.
-            Game1.options.pauseWhenOutOfFocus = false;
-        }
-
         private void StartAutoPathing(Vector2 targetTile)
         {
             this.Monitor.Log("Attempting to auto-path player.", LogLevel.Info);
@@ -752,7 +779,7 @@ namespace observeSpaceTest
 
         private void OnUpdateTicked(object? sender, UpdateTickedEventArgs e)
         {
-            Actions.updatePixelData(this);
+            // Actions.updatePixelData(this);
             if (Game1.activeClickableMenu is ShippingMenu shippingMenu)
             {
                 this.Monitor.Log("Shipping menu is on");

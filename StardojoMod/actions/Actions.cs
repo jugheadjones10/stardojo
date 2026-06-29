@@ -85,11 +85,17 @@ namespace ActionSpace.actions
         static int sampleRate = 100; //percentage
         static int dayStartTimes = 0;
 
+        // PERF: the per-tile Back-layer property string is a function of (tilesheet, tileIndex) only
+        // (immutable map metadata), but xTile's TileIndexPropertyCollection.Count/GetEnumerator each
+        // re-scan the whole tilesheet's property table (String.Split per key) to rebuild it. Memoize
+        // the formatted string so each distinct (sheetId, tileIndex) pays that scan once.
+        private static readonly Dictionary<(string, int), string> _tilePropCache = new();
+
         private static void LogToFile(string message, Mod mod)
         {
             try
             {
-                string logFilePath = Path.Combine(mod.Helper.DirectoryPath, "MyModLog.txt");
+                string logFilePath = Path.Combine(mod.Helper.DirectoryPath, observeSpaceTest.ModEntry.LogFileName);
                 string logMessage = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - {message}";
                 File.AppendAllText(logFilePath, logMessage + Environment.NewLine);
             }
@@ -1555,6 +1561,295 @@ namespace ActionSpace.actions
             }
         }
 
+        private enum JunimoOptionKind
+        {
+            OpenBundle,
+            DonateIngredient,
+            DonateMoney,
+            Back,
+        }
+
+        private sealed class JunimoOption
+        {
+            public JunimoOptionKind Kind { get; set; }
+            public string Label { get; set; } = "";
+            public Bundle? Bundle { get; set; }
+            public int IngredientIndex { get; set; } = -1;
+            public BundleIngredientDescription Ingredient { get; set; }
+            public int MoneyAmount { get; set; }
+        }
+
+        private static int CompletedIngredientCount(Bundle bundle)
+        {
+            return bundle.ingredients.Count(i => i.completed);
+        }
+
+        private static int RequiredIngredientCount(Bundle bundle)
+        {
+            return Math.Min(bundle.numberOfIngredientSlots, bundle.ingredients.Count);
+        }
+
+        private static bool IsBundleSatisfied(Bundle bundle)
+        {
+            return bundle.complete || CompletedIngredientCount(bundle) >= RequiredIngredientCount(bundle);
+        }
+
+        private static string GetIngredientDisplayName(BundleIngredientDescription ingredient)
+        {
+            if (ingredient.category.HasValue)
+            {
+                return ingredient.category.Value switch
+                {
+                    -2 => Game1.content.LoadString("Strings\\StringsFromCSFiles:CraftingRecipe.cs.569"),
+                    -75 => Game1.content.LoadString("Strings\\StringsFromCSFiles:CraftingRecipe.cs.570"),
+                    -4 => Game1.content.LoadString("Strings\\StringsFromCSFiles:CraftingRecipe.cs.571"),
+                    -5 => Game1.content.LoadString("Strings\\StringsFromCSFiles:CraftingRecipe.cs.572"),
+                    -6 => Game1.content.LoadString("Strings\\StringsFromCSFiles:CraftingRecipe.cs.573"),
+                    _ => $"category {ingredient.category.Value}",
+                };
+            }
+
+            try
+            {
+                string representativeItemId = JunimoNoteMenu.GetRepresentativeItemId(ingredient);
+                return ItemRegistry.GetDataOrErrorItem(representativeItemId).DisplayName;
+            }
+            catch
+            {
+                return ingredient.id ?? "unknown item";
+            }
+        }
+
+        private static bool InventoryCanSatisfyIngredient(Bundle bundle, BundleIngredientDescription ingredient)
+        {
+            int available = 0;
+            foreach (Item item in Game1.player.Items)
+            {
+                if (bundle.IsValidItemForThisIngredientDescription(item, ingredient))
+                {
+                    available += item.Stack;
+                    if (available >= ingredient.stack)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static bool ConsumeIngredientFromInventory(Bundle bundle, BundleIngredientDescription ingredient)
+        {
+            if (!InventoryCanSatisfyIngredient(bundle, ingredient))
+            {
+                return false;
+            }
+
+            int remaining = ingredient.stack;
+            for (int i = 0; i < Game1.player.Items.Count && remaining > 0; i++)
+            {
+                Item item = Game1.player.Items[i];
+                if (!bundle.IsValidItemForThisIngredientDescription(item, ingredient))
+                {
+                    continue;
+                }
+
+                int consumed = Math.Min(remaining, item.Stack);
+                item.Stack -= consumed;
+                remaining -= consumed;
+                if (item.Stack <= 0)
+                {
+                    Game1.player.Items[i] = null;
+                }
+            }
+
+            return remaining == 0;
+        }
+
+        private static List<JunimoOption> GetJunimoOptions(JunimoNoteMenu menu)
+        {
+            var options = new List<JunimoOption>();
+            if (!Game1.player.hasOrWillReceiveMail("canReadJunimoText"))
+            {
+                return options;
+            }
+
+            if (!menu.specificBundlePage)
+            {
+                foreach (Bundle bundle in menu.bundles)
+                {
+                    if (!IsBundleSatisfied(bundle))
+                    {
+                        options.Add(new JunimoOption
+                        {
+                            Kind = JunimoOptionKind.OpenBundle,
+                            Label = $"Open {bundle.label} Bundle",
+                            Bundle = bundle,
+                        });
+                    }
+                }
+                return options;
+            }
+
+            Bundle currentBundle = menu.currentPageBundle;
+            if (currentBundle == null || IsBundleSatisfied(currentBundle))
+            {
+                options.Add(new JunimoOption { Kind = JunimoOptionKind.Back, Label = "Back" });
+                return options;
+            }
+
+            if (menu.whichArea == CommunityCenter.AREA_Vault)
+            {
+                int amount = currentBundle.ingredients.LastOrDefault().stack;
+                if (amount > 0 && Game1.player.Money >= amount)
+                {
+                    options.Add(new JunimoOption
+                    {
+                        Kind = JunimoOptionKind.DonateMoney,
+                        Label = $"Donate {amount}g",
+                        Bundle = currentBundle,
+                        IngredientIndex = 0,
+                        MoneyAmount = amount,
+                    });
+                }
+                options.Add(new JunimoOption { Kind = JunimoOptionKind.Back, Label = "Back" });
+                return options;
+            }
+
+            for (int i = 0; i < currentBundle.ingredients.Count; i++)
+            {
+                BundleIngredientDescription ingredient = currentBundle.ingredients[i];
+                if (!ingredient.completed && InventoryCanSatisfyIngredient(currentBundle, ingredient))
+                {
+                    options.Add(new JunimoOption
+                    {
+                        Kind = JunimoOptionKind.DonateIngredient,
+                        Label = $"Donate {GetIngredientDisplayName(ingredient)}",
+                        Bundle = currentBundle,
+                        IngredientIndex = i,
+                        Ingredient = ingredient,
+                    });
+                }
+            }
+
+            options.Add(new JunimoOption { Kind = JunimoOptionKind.Back, Label = "Back" });
+            return options;
+        }
+
+        private static bool IsAreaComplete(JunimoNoteMenu menu)
+        {
+            foreach (Bundle bundle in menu.bundles)
+            {
+                if (!IsBundleSatisfied(bundle))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static void CompleteBundleIfReady(JunimoNoteMenu menu, Bundle bundle)
+        {
+            if (!IsBundleSatisfied(bundle))
+            {
+                return;
+            }
+
+            CommunityCenter communityCenter = Game1.RequireLocation<CommunityCenter>("CommunityCenter");
+            communityCenter.bundleRewards[bundle.bundleIndex] = true;
+            bundle.completionAnimation(menu);
+            if (IsAreaComplete(menu))
+            {
+                communityCenter.markAreaAsComplete(menu.whichArea);
+                communityCenter.areaCompleteReward(menu.whichArea);
+            }
+            else
+            {
+                communityCenter.getJunimoForArea(menu.whichArea)?.bringBundleBackToHut(Bundle.getColorFromColorIndex(bundle.bundleColor), communityCenter);
+            }
+        }
+
+        public static string ChooseJunimoNoteOption(int zeroBasedIndex, Mod mod)
+        {
+            if (Game1.activeClickableMenu is not JunimoNoteMenu menu)
+            {
+                return "false%no_junimo_menu";
+            }
+            if (!Game1.player.hasOrWillReceiveMail("canReadJunimoText"))
+            {
+                return "false%junimo_text_locked";
+            }
+
+            List<JunimoOption> options = GetJunimoOptions(menu);
+            if (zeroBasedIndex < 0 || zeroBasedIndex >= options.Count)
+            {
+                return "false%invalid_option";
+            }
+
+            JunimoOption option = options[zeroBasedIndex];
+            switch (option.Kind)
+            {
+                case JunimoOptionKind.OpenBundle:
+                    if (option.Bundle == null)
+                    {
+                        return "false%invalid_option";
+                    }
+                    menu.receiveLeftClick(option.Bundle.bounds.Center.X, option.Bundle.bounds.Center.Y);
+                    return "true";
+
+                case JunimoOptionKind.Back:
+                    if (menu.specificBundlePage)
+                    {
+                        menu.takeDownBundleSpecificPage();
+                    }
+                    else
+                    {
+                        exit_menu();
+                    }
+                    return "true";
+
+                case JunimoOptionKind.DonateIngredient:
+                    if (option.Bundle == null || option.IngredientIndex < 0)
+                    {
+                        return "false%invalid_option";
+                    }
+                    if (!ConsumeIngredientFromInventory(option.Bundle, option.Ingredient))
+                    {
+                        return "false%missing_required_item";
+                    }
+
+                    CommunityCenter communityCenter = Game1.RequireLocation<CommunityCenter>("CommunityCenter");
+                    communityCenter.bundles.FieldDict[option.Bundle.bundleIndex][option.IngredientIndex] = true;
+                    option.Bundle.ingredients[option.IngredientIndex] = new BundleIngredientDescription(option.Ingredient, completed: true);
+                    Game1.playSound("newArtifact");
+                    CompleteBundleIfReady(menu, option.Bundle);
+                    return "true";
+
+                case JunimoOptionKind.DonateMoney:
+                    if (option.Bundle == null || option.MoneyAmount <= 0)
+                    {
+                        return "false%invalid_option";
+                    }
+                    if (Game1.player.Money < option.MoneyAmount)
+                    {
+                        return "false%insufficient_money";
+                    }
+
+                    Game1.player.Money -= option.MoneyAmount;
+                    CommunityCenter vaultCenter = Game1.RequireLocation<CommunityCenter>("CommunityCenter");
+                    vaultCenter.bundles.FieldDict[option.Bundle.bundleIndex][0] = true;
+                    if (option.Bundle.ingredients.Count > 0)
+                    {
+                        option.Bundle.ingredients[0] = new BundleIngredientDescription(option.Bundle.ingredients[0], completed: true);
+                    }
+                    Game1.playSound("select");
+                    CompleteBundleIfReady(menu, option.Bundle);
+                    return "true";
+
+                default:
+                    return "false%invalid_option";
+            }
+        }
+
         public static void exit_menu()
         {
             if (Game1.activeClickableMenu is null)
@@ -1799,6 +2094,28 @@ namespace ActionSpace.actions
             LogToFile("Attempting to auto-path player.", mod);
             // Calculate the path
             var player = Game1.player;
+
+            // Reject off-map targets. Exit warps are intentionally registered one tile OUTSIDE
+            // the playable map (e.g. a FarmHouse door at y == mapHeight), and walking to such a
+            // warp tile is how the player leaves - so we allow off-map targets ONLY when they are
+            // a registered warp. Any other out-of-bounds target (a stray waypoint, an off-map tile
+            // surfaced in surroundings) would let PathFindController shove the player against the
+            // boundary and wedge it in a corner, so we fail fast instead.
+            var backLayer = player.currentLocation.Map?.GetLayer("Back");
+            if (backLayer != null)
+            {
+                int tx = (int)targetTile.X;
+                int ty = (int)targetTile.Y;
+                bool inBounds = tx >= 0 && ty >= 0 && tx < backLayer.LayerWidth && ty < backLayer.LayerHeight;
+                bool isWarp = player.currentLocation.warps.ToList().Any(w => w.X == tx && w.Y == ty);
+                if (!inBounds && !isWarp)
+                {
+                    LogToFile($"Rejecting off-map target {targetTile} (not a warp).", mod);
+                    onComplete(false);
+                    return;
+                }
+            }
+
             var pathFinder = new PathFindController(player, player.currentLocation, targetTile.ToPoint(), -1);
 
             void OnWarped(object? sender, WarpedEventArgs e)
@@ -1883,6 +2200,7 @@ namespace ActionSpace.actions
             public string Name { get; set; }
             public int Health { get; set; }
             public float Stamina { get; set; }
+            public bool Exhausted { get; set; }
             public int Money { get; set; }
             public string Location { get; set; }
             public Point Position { get; set; }
@@ -1899,6 +2217,8 @@ namespace ActionSpace.actions
         {
             public string Name { get; set; }
             public int? Quantity { get; set; }
+            public int? WaterLeft { get; set; }
+            public int? WaterCapacity { get; set; }
         }
 
         public class CurrentInventoryData
@@ -1961,6 +2281,7 @@ namespace ActionSpace.actions
             public CallBackData CallBackData { get; set; }
             public List<TileInfo> SurroundingsData { get; set; }
             public List<FurnitureInfo> Furnitures { get; set; }
+            public List<CommunityCenterScrollInfo>? CommunityCenterScrolls { get; set; }
         }
 
         public class CallBackData
@@ -1971,6 +2292,11 @@ namespace ActionSpace.actions
         public class GameMetaData
         {
             public int[] ViewportSize { get; set; }
+            // Name of the player's current location and its map dimensions in TILES
+            // ([width, height]). Valid tile coords are 0..width-1, 0..height-1. Lets the
+            // planner ground waypoint grids in the real map size instead of guessing.
+            public string LocationName { get; set; }
+            public int[] MapSize { get; set; }
         }
 
 
@@ -1990,6 +2316,14 @@ namespace ActionSpace.actions
             public string Season { get; set; }
             public int Year { get; set; }
             public string Weather { get; set; }
+            // Transient "game is busy / non-interactive" flags. True while an event,
+            // cutscene, menu transition, pass-out, or tool animation is in progress.
+            // observe() bypasses waitForReady, so these let the agent see a blocking
+            // state even when action primitives would stall on it.
+            public bool PassingOut { get; set; }
+            public bool FadeToBlack { get; set; }
+            public bool EventUp { get; set; }
+            public bool UsingTool { get; set; }
         }
 
         public class ResponseInfo
@@ -2010,6 +2344,42 @@ namespace ActionSpace.actions
             public List<ResponseInfo>? responses { get; set; }
             public string? bluePrints { get; set; }
             public List<ChestItem>? ItemsInChest { get; set; }
+            public int? areaId { get; set; }
+            public string? areaName { get; set; }
+            public bool? specificBundlePage { get; set; }
+            public int? selectedBundleId { get; set; }
+            public List<string>? options { get; set; }
+            public List<JunimoBundleInfo>? bundles { get; set; }
+        }
+
+        public class JunimoBundleInfo
+        {
+            public int id { get; set; }
+            public string? name { get; set; }
+            public bool completed { get; set; }
+            public int completedCount { get; set; }
+            public int requiredCount { get; set; }
+            public List<JunimoIngredientInfo>? ingredients { get; set; }
+        }
+
+        public class JunimoIngredientInfo
+        {
+            public string? itemId { get; set; }
+            public int? category { get; set; }
+            public string? displayName { get; set; }
+            public int quantity { get; set; }
+            public int quality { get; set; }
+            public bool completed { get; set; }
+        }
+
+        public class CommunityCenterScrollInfo
+        {
+            public int areaId { get; set; }
+            public string? areaName { get; set; }
+            public Vector2 noteTile { get; set; }
+            public Vector2 interactionTile { get; set; }
+            public string? directionToFace { get; set; }
+            public bool areaComplete { get; set; }
         }
 
         public class ProgressionData
@@ -2046,14 +2416,13 @@ namespace ActionSpace.actions
             //byte[] serializedData = CBORObject.FromObject(gameData).EncodeToBytes();
             //var options = MessagePackSerializerOptions.Standard.WithResolver(MessagePack.Resolvers.ContractlessStandardResolver.Instance);
             //var serializedData = MessagePackSerializer.Serialize(gameData, options);
-            Console.WriteLine("time_point_12: " + DateTime.Now.ToString("HH:mm:ss.fff"));
 
             return serializedData;
         }
 
-        public static string ExportGameData_v2(int size, Mod mod)
+        public static string ExportGameData_v2(int size, Mod mod, bool includeScreenshot = true)
         {
-            var gameData = GatherGameData(size, mod);
+            var gameData = GatherGameData(size, mod, includeScreenshot);
             var settings = new JsonSerializerSettings
             {
                 ReferenceLoopHandling = ReferenceLoopHandling.Ignore,
@@ -2063,25 +2432,16 @@ namespace ActionSpace.actions
             return j_info;
         }
 
-        private static GameData GatherGameData(int size, Mod mod)
+        private static GameData GatherGameData(int size, Mod mod, bool includeScreenshot = true)
         {
-            Console.WriteLine("time_point_0: "+ DateTime.Now.ToString("HH:mm:ss.fff"));
             var playerData = GetPlayerData();
-            Console.WriteLine("time_point_1: " + DateTime.Now.ToString("HH:mm:ss.fff"));
             var npcData = GetNPCData();
-            Console.WriteLine("time_point_2: " + DateTime.Now.ToString("HH:mm:ss.fff"));
             var gameStateData = GetGameStateData();
-            Console.WriteLine("time_point_3: " + DateTime.Now.ToString("HH:mm:ss.fff"));
             var farmData = GetFarmData(mod);
-            Console.WriteLine("time_point_4: " + DateTime.Now.ToString("HH:mm:ss.fff"));
             var progressionData = GetProgressionData();
-            Console.WriteLine("time_point_5: " + DateTime.Now.ToString("HH:mm:ss.fff"));
             var currentMenuData = GetCurrentMenuData();
-            Console.WriteLine("time_point_6: " + DateTime.Now.ToString("HH:mm:ss.fff"));
             var gameMetaData = GetGameMetaData();
-            Console.WriteLine("time_point_7: " + DateTime.Now.ToString("HH:mm:ss.fff"));
-            var surroundingsData = GetSurroundings(size);
-            Console.WriteLine("time_point_8: " + DateTime.Now.ToString("HH:mm:ss.fff"));
+            var surroundingsData = GetSurroundings(size, mod);
 
 
             // buildings eliminated
@@ -2236,7 +2596,6 @@ namespace ActionSpace.actions
                 });
             }
 
-            Console.WriteLine("time_point_11: " + DateTime.Now.ToString("HH:mm:ss.fff"));
             var res = new GameData()
             {
                 Player = playerData,
@@ -2246,7 +2605,9 @@ namespace ActionSpace.actions
                 Farm = farmData,
                 // Progression = progressionData,
                 CurrentMenuData = currentMenuData ?? new CurrentMenuData { type = "No Menu" },
-                ScreenShot = pixelData,
+                // pixelData is the continuously-captured back buffer; skip it for the light
+                // fetch so we don't serialize / transfer ~11 MB of base64 per call.
+                ScreenShot = includeScreenshot ? pixelData : null,
                 // Doors = doorCoordinates,
                 Buildings = buildingsData,
                 Crops = cropCoordinates,
@@ -2258,7 +2619,8 @@ namespace ActionSpace.actions
                 {
                     OnDayStarted = dayStartTimes
                 },
-                SurroundingsData = surroundingsData
+                SurroundingsData = surroundingsData,
+                CommunityCenterScrolls = GetCommunityCenterScrolls()
             };
             return res;
         }
@@ -2346,13 +2708,19 @@ namespace ActionSpace.actions
                 Name = Game1.player.Name,
                 Health = Game1.player.health,
                 Stamina = Game1.player.Stamina,
+                Exhausted = Game1.player.exhausted.Value,
                 Money = Game1.player.Money,
                 Location = Game1.player.currentLocation.Name,
                 Position = Game1.player.TilePoint,
                 FacingDirection = Game1.player.facingDirection.Value,
-                Inventory = Game1.player.Items.Select(item => new InventoryItem {
-                    Name = item?.Name,
-                    Quantity = item?.stack.Value
+                Inventory = Game1.player.Items.Select(item => {
+                    var wateringCan = item as WateringCan;
+                    return new InventoryItem {
+                        Name = item?.Name,
+                        Quantity = item?.stack.Value,
+                        WaterLeft = wateringCan?.WaterLeft,
+                        WaterCapacity = wateringCan?.waterCanMax
+                    };
                 }).ToList(),
                 CurrentInventory = new CurrentInventoryData
                 {
@@ -2411,6 +2779,10 @@ namespace ActionSpace.actions
                 Season = Game1.currentSeason,
                 Year = Game1.year,
                 Weather = Game1.isRaining ? "Raining" : Game1.isSnowing ? "Snowing" : "Sunny",
+                PassingOut = Game1.player.FarmerSprite.isPassingOut(),
+                FadeToBlack = Game1.fadeToBlack,
+                EventUp = Game1.eventUp,
+                UsingTool = Game1.player.UsingTool,
             };
         }
 
@@ -2553,6 +2925,43 @@ namespace ActionSpace.actions
             public bool completed { get; set; }
         }
 
+        private static List<CommunityCenterScrollInfo> GetCommunityCenterScrolls()
+        {
+            if (Game1.currentLocation.Name != "CommunityCenter")
+            {
+                return new List<CommunityCenterScrollInfo>();
+            }
+
+            CommunityCenter communityCenter = Game1.RequireLocation<CommunityCenter>("CommunityCenter");
+            var scrolls = new[]
+            {
+                new { AreaId = 0, AreaName = "Pantry", NoteTile = new Vector2(14, 5), LayerName = "Buildings" },
+                new { AreaId = 1, AreaName = "Crafts Room", NoteTile = new Vector2(14, 23), LayerName = "Buildings" },
+                new { AreaId = 2, AreaName = "Fish Tank", NoteTile = new Vector2(40, 10), LayerName = "Buildings" },
+                new { AreaId = 3, AreaName = "Boiler Room", NoteTile = new Vector2(63, 14), LayerName = "Buildings" },
+                new { AreaId = 4, AreaName = "Vault", NoteTile = new Vector2(55, 6), LayerName = "Buildings" },
+                new { AreaId = 5, AreaName = "Bulletin Board", NoteTile = new Vector2(46, 11), LayerName = "Front" },
+            };
+
+            return scrolls.Where(scroll =>
+            {
+                var layer = Game1.currentLocation.Map.GetLayer(scroll.LayerName);
+                return layer.Tiles[(int)scroll.NoteTile.X, (int)scroll.NoteTile.Y] != null;
+            }).Select(scroll =>
+            {
+                bool areaComplete = communityCenter.areasComplete[scroll.AreaId];
+                return new CommunityCenterScrollInfo
+                {
+                    areaId = scroll.AreaId,
+                    areaName = scroll.AreaName,
+                    noteTile = scroll.NoteTile,
+                    interactionTile = scroll.NoteTile + new Vector2(0, 1),
+                    directionToFace = "up",
+                    areaComplete = areaComplete,
+                };
+            }).ToList();
+        }
+
         public static ProgressionData GetProgressionData()
         {
             CommunityCenter communityCenter = Game1.RequireLocation<CommunityCenter>("CommunityCenter");
@@ -2692,7 +3101,60 @@ namespace ActionSpace.actions
             public bool? placeable { get; set; }
         }
 
-        public static TileInfo GetTileInfo(string x, string y)
+        // Sub-tile phase timers, accumulated across all GetTileInfo calls in one GetSurroundings,
+        // to find the per-tile floor. Stored as Stopwatch ticks; converted to ms when logged.
+        private sealed class TileTimings
+        {
+            public long LayerTicks;     // Map.GetLayer("Back").Tiles[x,y] fetch
+            public long PropGetTicks;   // TileSheet.TileIndexProperties[tileIndex] access
+            public long PropIterTicks;  // iterate properties + build string
+            public long GatherTicks;    // objects/terrain/building/debris/crop/furniture/warp/npc
+            public long PlaceableTicks; // Game1.currentLocation.isTilePlaceable
+            // Drill-down into PropIter: is it the ToString conversion, the concat, or sheer count?
+            public long ToStringTicks;  // value_p?.ToString() == "T" check
+            public long ConcatTicks;    // tile_properties_info += key + value + "; "
+            public int PropCount;       // total properties iterated this observe
+            public int TilesWithProps;  // tiles that had >0 properties
+            public readonly HashSet<string> SampleProps = new(); // distinct key=value samples (capped)
+        }
+
+        // Build the Back-layer tile-properties string for a tile. This is the expensive bit (xTile's
+        // TileIndexPropertyCollection.Count + GetEnumerator each re-scan the whole sheet's property
+        // table), so callers memoize the result by (sheetId, tileIndex).
+        private static string BuildTilePropertiesString(xTile.Tiles.Tile back_layer_tile, TileTimings t)
+        {
+            string result = "";
+            long _ts = System.Diagnostics.Stopwatch.GetTimestamp();
+            var properties = back_layer_tile.TileSheet.TileIndexProperties[back_layer_tile.TileIndex];
+            t.PropGetTicks += System.Diagnostics.Stopwatch.GetTimestamp() - _ts;
+            if (properties?.Count > 0)
+            {
+                t.TilesWithProps++;
+                foreach (var kv in properties)
+                {
+                    t.PropCount++;
+                    long _tsp = System.Diagnostics.Stopwatch.GetTimestamp();
+                    var value_p = kv.Value;
+                    if (value_p?.ToString() == "T")
+                    {
+                        value_p = "True";
+                    }
+                    t.ToStringTicks += System.Diagnostics.Stopwatch.GetTimestamp() - _tsp;
+
+                    _tsp = System.Diagnostics.Stopwatch.GetTimestamp();
+                    result = result + kv.Key + ": " + value_p + "; ";
+                    t.ConcatTicks += System.Diagnostics.Stopwatch.GetTimestamp() - _tsp;
+
+                    if (t.SampleProps.Count < 40)
+                    {
+                        t.SampleProps.Add(kv.Key + "=" + value_p);
+                    }
+                }
+            }
+            return result;
+        }
+
+        private static TileInfo GetTileInfo(string x, string y, TileTimings t)
         {
             int xI = int.Parse(x);
             int yI = int.Parse(y);
@@ -2707,24 +3169,22 @@ namespace ActionSpace.actions
             string? npc_info = "";
             string? tile_properties_info = "";
 
+            long _ts = System.Diagnostics.Stopwatch.GetTimestamp();
             var back_layer_tile = Game1.currentLocation.Map?.GetLayer("Back")?.Tiles[xI, yI];
+            t.LayerTicks += System.Diagnostics.Stopwatch.GetTimestamp() - _ts;
             if (back_layer_tile != null)
             {
-                var tileIndex = back_layer_tile.TileIndex;
-                var properties = back_layer_tile.TileSheet.TileIndexProperties[tileIndex];
-                if (properties?.Count > 0)
+                _ts = System.Diagnostics.Stopwatch.GetTimestamp();
+                var ck = (back_layer_tile.TileSheet.Id, back_layer_tile.TileIndex);
+                if (!_tilePropCache.TryGetValue(ck, out var cached))
                 {
-                    foreach(var kv in properties)
-                    {
-                        var value_p = kv.Value;
-                        if (value_p?.ToString() == "T")
-                        {
-                            value_p = "True";
-                        }
-                        tile_properties_info = tile_properties_info + kv.Key +": " + value_p + "; ";
-                    }
+                    cached = BuildTilePropertiesString(back_layer_tile, t);
+                    _tilePropCache[ck] = cached;
                 }
+                tile_properties_info = cached;
+                t.PropIterTicks += System.Diagnostics.Stopwatch.GetTimestamp() - _ts;
             }
+            _ts = System.Diagnostics.Stopwatch.GetTimestamp();
             if (Game1.currentLocation.objects.ContainsKey(key))
             {
                 object_info = Game1.currentLocation.objects[key].BaseName;
@@ -2739,9 +3199,7 @@ namespace ActionSpace.actions
                 {
                     var box = building.GetBoundingBox();
                     var tileSize = Game1.tileSize;
-                    var xP = xI * tileSize;
-                    var yP = yI * tileSize;
-                    if (box.Contains(new Point(xP, yP)))
+                    if (box.Contains(new Point(xI * tileSize, yI * tileSize)))
                     {
                         builing_info = building.buildingType.Value;
                     }
@@ -2753,14 +3211,9 @@ namespace ActionSpace.actions
                 {
                     int chunkTileX = (int)(chunk.position.X / Game1.tileSize);
                     int chunkTileY = (int)(chunk.position.Y / Game1.tileSize);
-                  
                     if (chunkTileX == xI && chunkTileY == yI)
                     {
-                        debris_info = debris?.item?.BaseName;
-                        if (debris_info is null)
-                        {
-                            debris_info = debris?.itemId?.Value;
-                        }
+                        debris_info = debris?.item?.BaseName ?? debris?.itemId?.Value;
                     }
                 }
             }
@@ -2786,8 +3239,7 @@ namespace ActionSpace.actions
 
             if (Game1.currentLocation.furniture is not null)
             {
-                var furnitureList = Game1.currentLocation.furniture.ToList();
-                foreach (var furnitureItem in furnitureList)
+                foreach (var furnitureItem in Game1.currentLocation.furniture.ToList())
                 {
                     if (furnitureItem.GetBoundingBox().Contains(new Point(position[0] * Game1.tileSize, position[1] * Game1.tileSize)))
                     {
@@ -2796,21 +3248,28 @@ namespace ActionSpace.actions
                 }
             }
 
-            foreach(Warp warp in Game1.currentLocation.warps.ToList())
+            foreach (Warp warp in Game1.currentLocation.warps.ToList())
             {
-                if (warp.X == xI && warp.Y == yI){
+                if (warp.X == xI && warp.Y == yI)
+                {
                     exit_info = warp.TargetName;
                 }
             }
 
-            // npc info
-            foreach(var npc in Game1.player.currentLocation.characters.ToList()){
-                if (npc.TilePoint.X == xI && npc.TilePoint.Y == yI){
+            foreach (var npc in Game1.player.currentLocation.characters.ToList())
+            {
+                if (npc.TilePoint.X == xI && npc.TilePoint.Y == yI)
+                {
                     Game1.player.friendshipData.TryGetValue(npc.Name, out var friendshipData);
                     npc_info = "Name: " + npc.Name + " Friendship: " + Game1.player.getFriendshipLevelForNPC(npc.Name) + " isTalked: " + Game1.player.hasPlayerTalkedToNPC(npc.Name) + " GiftsToday: " + friendshipData?.GiftsToday ?? "None";
                     break;
                 }
             }
+
+            t.GatherTicks += System.Diagnostics.Stopwatch.GetTimestamp() - _ts;
+            _ts = System.Diagnostics.Stopwatch.GetTimestamp();
+            bool placeable = Game1.currentLocation.isTilePlaceable(key);
+            t.PlaceableTicks += System.Diagnostics.Stopwatch.GetTimestamp() - _ts;
 
             var tile_info = new TileInfo
             {
@@ -2824,29 +3283,48 @@ namespace ActionSpace.actions
                 furniture_at_tile = furniture_info,
                 exit_info = exit_info,
                 npc_info = npc_info,
-                placeable = Game1.currentLocation.isTilePlaceable(key)
+                placeable = placeable
             };
             
             return tile_info;
         }
 
-        public static List<TileInfo> GetSurroundings(int size)
+        public static List<TileInfo> GetSurroundings(int size, Mod mod)
         {
-            var playPoint = Game1.player.TilePoint;
-            int xI = playPoint.X;
-            int yI = playPoint.Y;
+            // Perf instrumentation: GetSurroundings is the dominant exec_ms cost of observe. Split
+            // into `build` (the per-observe precompute of by-tile lookup tables; ~0 today, will grow
+            // once GetTileInfo's per-tile scans are inverted into dictionaries) and `scan` (the tile
+            // loop that calls GetTileInfo). One PERF_SURROUND line per call; tiles = tiles scanned.
+            var totalSw = System.Diagnostics.Stopwatch.StartNew();
 
             var layer = Game1.player.currentLocation.Map.GetLayer("Back");
 
             int mapWidth = layer.LayerWidth;
             int mapHeight = layer.LayerHeight;
-            int minX = Math.Max(0, xI - size);
-            int maxX = Math.Min(mapWidth - 1, xI + size);
-            int minY = Math.Max(0, yI - size);
-            int maxY = Math.Min(mapHeight - 1, yI + size);
+
+            int minX, maxX, minY, maxY;
+            if (size < 0)
+            {
+                // Viewport mode: every tile currently on screen (matches the screenshot).
+                int tile = Game1.tileSize; // 64 px
+                minX = Math.Max(0, Game1.viewport.X / tile);
+                maxX = Math.Min(mapWidth - 1, (Game1.viewport.X + Game1.viewport.Width) / tile);
+                minY = Math.Max(0, Game1.viewport.Y / tile);
+                maxY = Math.Min(mapHeight - 1, (Game1.viewport.Y + Game1.viewport.Height) / tile);
+            }
+            else
+            {
+                var playPoint = Game1.player.TilePoint;
+                minX = Math.Max(0, playPoint.X - size);
+                maxX = Math.Min(mapWidth - 1, playPoint.X + size);
+                minY = Math.Max(0, playPoint.Y - size);
+                maxY = Math.Min(mapHeight - 1, playPoint.Y + size);
+            }
 
             var tileInfoList = new List<TileInfo>();
 
+            var scanSw = System.Diagnostics.Stopwatch.StartNew();
+            var tileTimings = new TileTimings();
 
             // for counters info
             // List<CounterInfo> counters = new List<CounterInfo>();
@@ -2864,7 +3342,7 @@ namespace ActionSpace.actions
             {
                 for (int tileY = minY; tileY <= maxY; tileY++)
                 {
-                    TileInfo tileInfo = GetTileInfo(tileX.ToString(), tileY.ToString());
+                    TileInfo tileInfo = GetTileInfo(tileX.ToString(), tileY.ToString(), tileTimings);
 
                     // add counter info
                     if (Game1.currentLocation.Name == "SeedShop"){
@@ -2900,14 +3378,51 @@ namespace ActionSpace.actions
                     tileInfoList.Add(tileInfo);
                 }
             }
+
+            // Interior exit warps frequently sit on the bottom-boundary row (y == mapHeight),
+            // which the clamped scan above never visits. Ensure every warp tile is represented
+            // so the agent can see the exit in `surroundings`, not just in the global exits list.
+            var scanned = new HashSet<(int, int)>(
+                tileInfoList.Select(t => (t.position[0], t.position[1])));
+            foreach (Warp warp in Game1.currentLocation.warps.ToList())
+            {
+                if (scanned.Contains((warp.X, warp.Y)))
+                    continue;
+                tileInfoList.Add(GetTileInfo(warp.X.ToString(), warp.Y.ToString(), tileTimings));
+            }
+            scanSw.Stop();
+            totalSw.Stop();
+
+            double toMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            LogToFile(
+                $"PERF_SURROUND,{DateTime.Now:HH:mm:ss.fff},tiles={tileInfoList.Count}," +
+                $"scan_ms={scanSw.Elapsed.TotalMilliseconds:F2}," +
+                $"total_ms={totalSw.Elapsed.TotalMilliseconds:F2}," +
+                $"layer_ms={tileTimings.LayerTicks * toMs:F2}," +
+                $"propget_ms={tileTimings.PropGetTicks * toMs:F2}," +
+                $"propiter_ms={tileTimings.PropIterTicks * toMs:F2}," +
+                $"tostring_ms={tileTimings.ToStringTicks * toMs:F2}," +
+                $"concat_ms={tileTimings.ConcatTicks * toMs:F2}," +
+                $"propcount={tileTimings.PropCount}," +
+                $"tiles_with_props={tileTimings.TilesWithProps}," +
+                $"gather_ms={tileTimings.GatherTicks * toMs:F2}," +
+                $"placeable_ms={tileTimings.PlaceableTicks * toMs:F2}",
+                mod);
+            LogToFile($"PERF_PROPS,{DateTime.Now:HH:mm:ss.fff},{string.Join(" | ", tileTimings.SampleProps)}", mod);
             return tileInfoList;
         }
 
         private static GameMetaData GetGameMetaData()
         {
+            // The "Back" layer is the canonical map; LayerWidth/Height are the tile dimensions.
+            // Guard with ?. because a few special locations can lack a Back layer.
+            var loc = Game1.currentLocation;
+            var back = loc?.Map?.GetLayer("Back");
             return new GameMetaData
             {
-                ViewportSize = new[] { Game1.viewport.Width, Game1.viewport.Height }
+                ViewportSize = new[] { Game1.viewport.Width, Game1.viewport.Height },
+                LocationName = loc?.Name ?? "",
+                MapSize = back != null ? new[] { back.LayerWidth, back.LayerHeight } : new[] { 0, 0 },
             };
         }
 
@@ -3027,6 +3542,87 @@ namespace ActionSpace.actions
                 {
                     type = "Letter",
                     message = message
+                };
+            }
+            else if (menu is LevelUpMenu levelUpMenu)
+            {
+                // Surface the level-up menu like a dialogue: on a profession level (skill 5 &
+                // 10) expose the two choices in `responses` so the agent can read them. A
+                // regular level-up has no choices (just "OK").
+                var levelUpData = new CurrentMenuData { type = "LevelUpMenu" };
+                if (levelUpMenu.isProfessionChooser)
+                {
+                    var field = typeof(LevelUpMenu).GetField("professionsToChoose",
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                    var professions = field?.GetValue(levelUpMenu) as List<int>;
+                    if (professions != null)
+                    {
+                        var choices = new List<ResponseInfo>();
+                        for (int i = 0; i < professions.Count; i++)
+                        {
+                            // responseKey is the 1-based choice index; responseText is the
+                            // profession title plus its effect description.
+                            choices.Add(new ResponseInfo
+                            {
+                                responseKey = (i + 1).ToString(),
+                                responseText = string.Join(" - ", LevelUpMenu.getProfessionDescription(professions[i]))
+                            });
+                        }
+                        levelUpData.responses = choices;
+                    }
+                }
+                return levelUpData;
+            }
+            else if (menu is JunimoNoteMenu junimoNoteMenu)
+            {
+                var options = GetJunimoOptions(junimoNoteMenu).Select(option => option.Label).ToList();
+                var bundleInfos = new List<JunimoBundleInfo>();
+                foreach (Bundle bundle in junimoNoteMenu.bundles)
+                {
+                    var ingredients = new List<JunimoIngredientInfo>();
+                    foreach (BundleIngredientDescription ingredient in bundle.ingredients)
+                    {
+                        ingredients.Add(new JunimoIngredientInfo
+                        {
+                            itemId = ingredient.id,
+                            category = ingredient.category,
+                            displayName = GetIngredientDisplayName(ingredient),
+                            quantity = ingredient.stack,
+                            quality = ingredient.quality,
+                            completed = ingredient.completed,
+                        });
+                    }
+
+                    bundleInfos.Add(new JunimoBundleInfo
+                    {
+                        id = bundle.bundleIndex,
+                        name = bundle.label,
+                        completed = IsBundleSatisfied(bundle),
+                        completedCount = CompletedIngredientCount(bundle),
+                        requiredCount = RequiredIngredientCount(bundle),
+                        ingredients = ingredients,
+                    });
+                }
+
+                return new CurrentMenuData
+                {
+                    type = "JunimoNoteMenu",
+                    areaId = junimoNoteMenu.whichArea,
+                    areaName = CommunityCenter.getAreaNameFromNumber(junimoNoteMenu.whichArea),
+                    specificBundlePage = junimoNoteMenu.specificBundlePage,
+                    selectedBundleId = junimoNoteMenu.currentPageBundle?.bundleIndex,
+                    options = options,
+                    bundles = bundleInfos,
+                };
+            }
+            else if (menu != null)
+            {
+                // Fallback: still report the concrete menu type so the agent can see
+                // blocking menus (SaveGameMenu, ShippingMenu, GameMenu, …)
+                // even when we don't extract structured contents for them.
+                return new CurrentMenuData
+                {
+                    type = menu.GetType().Name
                 };
             }
             else

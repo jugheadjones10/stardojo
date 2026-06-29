@@ -23,7 +23,7 @@ namespace ActionSpace.actions
         {
             try
             {
-                string logFilePath = Path.Combine(mod.Helper.DirectoryPath, "MyModLog.txt");
+                string logFilePath = Path.Combine(mod.Helper.DirectoryPath, observeSpaceTest.ModEntry.LogFileName);
                 string logMessage = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} - {message}";
                 File.AppendAllText(logFilePath, logMessage + Environment.NewLine);
             }
@@ -65,35 +65,60 @@ namespace ActionSpace.actions
             return success;
         }
 
-        public static async Task<bool> move_relative(string x, string y, Mod mod)
+        // Coordinates are resolved by the public entry points. This method owns the shared
+        // asynchronous pathing lifecycle and warp handling.
+        private static async Task<bool> MoveToTile(int targetX, int targetY, Mod mod)
         {
             var taskCompletionSource = new TaskCompletionSource<bool>();
-            int xRelative = int.Parse(x);
-            int yRelative = int.Parse(y);
-            int xOrigin = Game1.player.TilePoint.X;
-            int yOrigin = Game1.player.TilePoint.Y;
-            int xI = xOrigin + xRelative;
-            int yI = yOrigin + yRelative;
+
             void OnWarped(object? sender, WarpedEventArgs e)
             {
-                if (!taskCompletionSource.Task.IsCompleted)
-                {
-                    taskCompletionSource.SetResult(true);
-                }
+                // Reaching a warp while moving is a successful movement completion.
+                taskCompletionSource.TrySetResult(true);
                 mod.Helper.Events.Player.Warped -= OnWarped;
             }
+
             mod.Helper.Events.Player.Warped += OnWarped;
-            Action<bool> onComplete = (success) => {
+            Action<bool> onComplete = (success) =>
+            {
                 mod.Helper.Events.Player.Warped -= OnWarped;
-                if (!taskCompletionSource.Task.IsCompleted)
-                {
-                    taskCompletionSource.SetResult(success);
-                }
+                taskCompletionSource.TrySetResult(success);
             };
-            Actions.StartAutoPathing(new Vector2(xI, yI), onComplete, mod);
+            Actions.StartAutoPathing(new Vector2(targetX, targetY), onComplete, mod);
 
             bool success = await taskCompletionSource.Task;
+            mod.Helper.Events.Player.Warped -= OnWarped;
             return success;
+        }
+
+        // The proxy consumes this private boolean; the LLM-facing move primitive discards it.
+        public static async Task<bool> move_relative(string x, string y, Mod mod)
+        {
+            if (Game1.activeClickableMenu is not null)
+            {
+                return false;
+            }
+
+            int relativeX = int.Parse(x);
+            int relativeY = int.Parse(y);
+            int targetX = Game1.player.TilePoint.X + relativeX;
+            int targetY = Game1.player.TilePoint.Y + relativeY;
+
+            return await MoveToTile(targetX, targetY, mod);
+        }
+
+        // Absolute movement follows the same private-bool/public-void layering as move_relative.
+        public static async Task<bool> move_absolute(string x, string y, Mod mod)
+        {
+            if (Game1.activeClickableMenu is not null)
+            {
+                return false;
+            }
+
+            int targetX = int.Parse(x);
+            int targetY = int.Parse(y);
+
+            return await MoveToTile(targetX, targetY, mod);
         }
 
         public static async Task<bool> move_step(string direction, Mod mod)
@@ -151,7 +176,9 @@ namespace ActionSpace.actions
             if (indexI <= 0)
             {
                 Actions.exit_menu();
+                return;
             }
+
             else
             {
                 indexI = indexI - 1;
@@ -181,6 +208,10 @@ namespace ActionSpace.actions
                 {
                     put_to_chest(index, quality, mod);
                 }
+            }
+            else if (Game1.activeClickableMenu is JunimoNoteMenu)
+            {
+                _ = Actions.ChooseJunimoNoteOption(indexI, mod);
             }
             else
             {
@@ -257,6 +288,16 @@ namespace ActionSpace.actions
             return data;
         }
 
+        public static string observe_v2_light(string sizeS, Mod mod)
+        {
+            var size = int.Parse(sizeS);
+            // Same data as observe_v2 but without the screenshot payload, so we avoid
+            // serializing / transferring ~11 MB of base64 per call.
+            var data = Actions.ExportGameData_v2(size, mod, includeScreenshot: false);
+            mod.Monitor.Log("light data received");
+            return data;
+        }
+
         public static byte[]? observe(string sizeS, Mod mod)
         {
             var size = int.Parse(sizeS);
@@ -313,22 +354,31 @@ namespace ActionSpace.actions
         {
             mod.Monitor.Log($"Try loading game: {record_name}");
             Actions.clearDayStartRecords();
-            try
+            SaveGame.Load(record_name);
+            IClickableMenu activeClickableMenu = Game1.activeClickableMenu;
+            TitleMenu val;
+            if ((val = (TitleMenu)(object)((activeClickableMenu is TitleMenu) ? activeClickableMenu : null)) != null)
             {
-                SaveGame.Load(record_name);
-                IClickableMenu activeClickableMenu = Game1.activeClickableMenu;
-                TitleMenu val;
-                if ((val = (TitleMenu)(object)((activeClickableMenu is TitleMenu) ? activeClickableMenu : null)) != null)
-                {
-                    ((IClickableMenu)val).exitThisMenu(false);
-                }
-            }
-            catch (Exception ex)
-            {
-                mod.Monitor.Log(ex.Message);
+                ((IClickableMenu)val).exitThisMenu(false);
             }
             mod.Monitor.Log($"Successfully loaded game: {record_name}");
             return true;
+        }
+
+        // Returns the actual save-folder name Stardew wrote to. SaveGame.Save() ignores any
+        // requested name and writes to <farmName>_<uniqueIDForThisGame>, so the caller cannot
+        // know the destination ahead of time. Constants.SaveFolderName is that exact folder.
+        public async static Task<string> save_game_record(string record_name, Mod mod)
+        {
+            mod.Monitor.Log($"Try saving current game for checkpoint: {record_name}");
+            IEnumerator<int> save = SaveGame.Save();
+            while (save.MoveNext())
+            {
+                await Task.Yield();
+            }
+            string savedName = StardewModdingAPI.Constants.SaveFolderName;
+            mod.Monitor.Log($"Saved current game to record folder: {savedName}");
+            return savedName;
         }
 
 
@@ -541,4 +591,3 @@ namespace ActionSpace.actions
 
     }
 }
-

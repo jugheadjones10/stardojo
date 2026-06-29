@@ -10,7 +10,6 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from utils import utils
 
 sys.path.append(os.path.dirname((os.path.abspath(__file__))))
-import observation
 import actions
 from env.utils.utils import *
 import subprocess
@@ -150,7 +149,7 @@ class StarDojo(gym.Env):
             is_RL: bool = False,
             image_save_path : str = None,
             saved_game_file_name: str = None,
-            observe_size: int = 3,
+            surroundings_size: int = 3,
             output_video: bool = False,
             max_image_storage: int = 2
         ) -> None:
@@ -187,13 +186,16 @@ class StarDojo(gym.Env):
 
         self.save_index = save_index
         self.action_space = gym.spaces.MultiDiscrete([2, 2, 8, 150, 36, 5, 1, 200, 200, 1000])
-        self.observation_space = observation.get_observation_space()
         self.action_proxy =  actions.ActionProxy(self.port)
         self.is_RL = is_RL
         self.image_save_path = image_save_path
         self.obs = {}
         self.saved_game_file_name = saved_game_file_name
-        self.observe_size = observe_size
+        # Half-width of the structured tile observation ("surroundings") window passed
+        # to ActionProxy.observe / the mod's GetSurroundings:
+        #   N >= 0 -> (2N+1)x(2N+1) patch centered on the player (3 -> 7x7, the default)
+        #   N == -1 -> every tile in the current camera viewport
+        self.surroundings_size = surroundings_size
         
         self.image_paths = deque(maxlen=max_image_storage)
         self.step_count = 0
@@ -227,47 +229,60 @@ class StarDojo(gym.Env):
             self.video_writer = None
 
     def _get_obs(self, is_rl = False) -> dict:
-        # update state
-        before = time.time()
-        obs_json = self.action_proxy.observe()
-        after = time.time()
-        obs_json = json.loads(obs_json)
-        # decode RGBA map of screenshot
-        screen_shot_raw = obs_json['ScreenShot']
-        screen_shot_raw = base64.b64decode(screen_shot_raw)
-        viewport_x, viewport_y = obs_json['MetaData']['ViewportSize'][0], obs_json['MetaData']['ViewportSize'][1]
-        screen_shot_np = np.frombuffer(screen_shot_raw, dtype=np.uint8)
-        obs_json['ScreenShot'] = screen_shot_np.reshape(viewport_y, viewport_x, 4)
+        # When the agent plans without images (image_obs=False), skip the screenshot entirely:
+        # fetch the light (screenshot-less) observation so we don't capture, transfer (~11 MB
+        # base64) or decode a frame nobody reads. image_obs lives on the StarDojoLLM subclass;
+        # default to True so direct StarDojo/RL callers keep the screenshot path.
+        want_screenshot = getattr(self, "image_obs", True)
+
+        if want_screenshot:
+            obs_json = self.action_proxy.observe(self.surroundings_size)
+            obs_json = json.loads(obs_json)
+            # decode RGBA map of screenshot
+            screen_shot_raw = base64.b64decode(obs_json['ScreenShot'])
+            viewport_x, viewport_y = obs_json['MetaData']['ViewportSize'][0], obs_json['MetaData']['ViewportSize'][1]
+            screen_shot_np = np.frombuffer(screen_shot_raw, dtype=np.uint8)
+            obs_json['ScreenShot'] = screen_shot_np.reshape(viewport_y, viewport_x, 4)
+        else:
+            obs_json = self.action_proxy.observe_light(self.surroundings_size)
+            obs_json = json.loads(obs_json)
 
         # format player position
         obs_json['Player']['Position'] = [obs_json['Player']['Position']['X'], obs_json['Player']['Position']['Y']]
 
-        # fill the format of observation
-        observation.fill_observation_space(obs_json, self.observation_space)
-
-        # preprocess the observation json
-        obs_json_processed = self.obs_preprocess(obs_json, 3, 3)
+        # preprocess the observation json (no media work when there is no screenshot)
+        obs_json_processed = self.obs_preprocess(obs_json, 3, 3, process_media=want_screenshot)
 
         if is_rl:
             return obs_json_processed, obs_json
         else:
             return obs_json_processed
 
+    def _get_state_obs(self) -> dict:
+        """Game state only (no screenshot). Used by the observe() primitive so that
+        in-program polling does not pay the screenshot serialize/transfer cost. The mod's
+        observe_v2_light response has ScreenShot = null, so there is nothing to decode."""
+        obs_json = self.action_proxy.observe_light(self.surroundings_size)
+        obs_json = json.loads(obs_json)
+        # format player position (same as _get_obs); no ScreenShot decode here.
+        obs_json['Player']['Position'] = [obs_json['Player']['Position']['X'], obs_json['Player']['Position']['Y']]
+        return self.obs_preprocess(obs_json, 3, 3, process_media=False)
+
     # Need to be deleted later
     def debug_get_obs(self) -> dict:
         # update state
         obs_raw = self.action_proxy.observe()
         obs_json = json.loads(obs_raw)
-        observation.fill_observation_space(obs_json, self.observation_space)
         return obs_json
 
-    def obs_preprocess(self, obs: dict, obs_size_x = 3, obs_size_y = 3) -> dict:
+    def obs_preprocess(self, obs: dict, obs_size_x = 3, obs_size_y = 3, process_media: bool = True) -> dict:
         '''
         ### Observation preprocesser
         - obs_x, y is the view range at x, y dirction (x - obs_size_x to x + obs_size_x), recommand 3 - 4
-        
+        - process_media: when False (state-only fetch, e.g. observe_v2_light), skip the
+          screenshot-dependent image save / video frame write. The obs has no ScreenShot then.
         '''
-        if self.image_save_path != None:
+        if process_media and self.image_save_path != None and obs.get('ScreenShot') is not None:
             os.makedirs(self.image_save_path, exist_ok=True)
 
             img_name = f"screenshot_{self.port}_{self.step_count}.jpeg"
@@ -286,7 +301,7 @@ class StarDojo(gym.Env):
                 img.save(img_path, 'JPEG')
         else:
             img_path = "" # No img_save_path
-        if self.output_video:
+        if process_media and self.output_video and obs.get('ScreenShot') is not None:
             rgb_image = obs['ScreenShot'][:, :, :3].astype(np.uint8)
             if self.video_writer is None:
                 h, w, _ = rgb_image.shape  
@@ -301,10 +316,12 @@ class StarDojo(gym.Env):
         surroundings = obs["SurroundingsData"]
         info_list = []
         for info in surroundings:
+            # Replace seed_id with seed_name
             if info.get("crop_at_tile") is not None and info["crop_at_tile"] != "" and info["crop_at_tile"].get("seed_id") in _object_id_map:
                 info["crop_at_tile"]["seed_name"] = _object_id_map[info["crop_at_tile"]["seed_id"]]["Name"]
                 del info["crop_at_tile"]["seed_id"]
 
+            # Replace debris_id with debris_name
             if info.get("debris_at_tile") is not None and info["debris_at_tile"] != "" and info["debris_at_tile"].strip('(O)') in _object_id_map:
                 info["debris_at_tile"] = _object_id_map[info["debris_at_tile"].strip('(O)')]["Name"]
 
@@ -316,33 +333,54 @@ class StarDojo(gym.Env):
             info_list.append(info)
 
         crops = obs["Crops"]
+        # Replace crop_id with crop_name
         for i, crop in enumerate(crops):
             crop_id = crop.get("id")
             if crop_id in _object_id_map:
                 crop["id"] = _object_id_map[crop_id]["Name"]
 
-        original_exits = obs["Exits"]
-        exits = []
-        # for exit in original_exits:
-        #     exit_x = exit["position"]["X"]
-        #     exit_y = exit["position"]["Y"]
-        #     if exit_x >= 0 and exit_y >= 0:
-        #         exits.append(exit)
+        # Surface every warp the mod reports as a top-level exit. The mod builds this from
+        # Game1.currentLocation.warps with no spatial clamp, so it includes interior exit
+        # doors that sit on the map's bottom-boundary row (which the surroundings scan misses).
+        # The mod serializes Vector2 positions as a "x, y" string (Newtonsoft type converter),
+        # so parse it into absolute integer tile coords - consistent with top-level
+        # "position"/"map_size". The agent steps onto the tile (move) to trigger the transition.
+        def _parse_vec2(s):
+            x, y = s.split(",")
+            return [int(float(x)), int(float(y))]
 
+        exits = [
+            {
+                "target": exit["target"],
+                "position": _parse_vec2(exit["position"]),
+            }
+            for exit in obs["Exits"]
+        ]
 
+        community_center_scrolls = [
+            {
+                "area_id": scroll["areaId"],
+                "area_name": scroll["areaName"],
+                "note_tile": _parse_vec2(scroll["noteTile"]),
+                "interaction_tile": _parse_vec2(scroll["interactionTile"]),
+                "direction_to_face": scroll["directionToFace"],
+                "area_complete": scroll["areaComplete"],
+            }
+            for scroll in obs.get("CommunityCenterScrolls", [])
+        ]
         return_dict = obs
         return_dict.update({
-            'basic_knowledge': [
-                "1. Hoe is used to till the soil, Watering Can is used to water the soil, Pickaxe is used to break rocks, Axe is used to chop trees, Scythe is used to harvest crops.",
-                "2. When you want to go through a door, move in front of it by 1 tile, and interact towards it.",
-                "3. Please go to bed at night (after 18:00) even if your task is not yet complete!",
-                "4. Call interact(direction) with a box, a shipping bin or anything else. Call use(direction) to use an item or tool in your inventory.",
-                #"5. You have to wait multiple days for harvest before you plant crops."
-            ],
             "health": str(obs["Player"]["Health"]),
             "energy": str(obs["Player"]["Stamina"]),
+            # Persistent "exhausted" player flag (not the same as low energy). Advisory: the
+            # farmer can still act while exhausted but is slowed and should sleep soon.
+            "exhausted": obs["Player"]["Exhausted"],
             "money": str(obs["Player"]["Money"]),
             "location": obs["Player"]["Location"],
+            # [width, height] in tiles of the current location's map (valid tile coords are
+            # 0..width-1, 0..height-1). The mod always emits MetaData (ViewportSize is hard-
+            # indexed in _get_obs too), so trust the contract like every other field here.
+            "map_size": obs["MetaData"]["MapSize"],
             "position": obs["Player"]["Position"],
             "facing_direction": utils.get_direction_text(obs["Player"]["FacingDirection"]),
             "inventory": obs["Player"]["Inventory"],
@@ -350,10 +388,19 @@ class StarDojo(gym.Env):
             "time": str(obs["GameState"]["Time"]),
             "day": str(obs["GameState"]["DayOfMonth"]),
             "season": obs["GameState"]["Season"],
+            # Transient "game is busy / non-interactive" flags mirrored from the mod.
+            # observe() bypasses the mod's waitForReady, so these surface a blocking
+            # state (pass-out, cutscene, fade, tool animation) the program can branch on.
+            "event_state": {
+                "passing_out": obs["GameState"]["PassingOut"],
+                "fade_to_black": obs["GameState"]["FadeToBlack"],
+                "event_up": obs["GameState"]["EventUp"],
+                "using_tool": obs["GameState"]["UsingTool"],
+            },
             "farm_animals": obs["Farm"]["Animals"],
             "farm_pets": obs["Farm"]["Pets"],
             "farm_buildings": obs["Farm"]["Buildings"],
-            "image_paths": self.image_paths,
+            "image_paths": list(self.image_paths),
             "surroundings": info_list,
             "crops": crops,
             "exits": exits,
@@ -362,6 +409,7 @@ class StarDojo(gym.Env):
             "npcs": obs["NPCs"],
             "shop_counters": obs["ShopCounters"],
             "current_menu": obs["CurrentMenuData"],
+            "community_center_scrolls": community_center_scrolls,
         })
         
         def lowercase_keys(d):
@@ -385,7 +433,6 @@ class StarDojo(gym.Env):
 
         records = actions.convert_discrete_into_commands(action, self.action_proxy, self.is_RL)
         self.obs = self._get_obs()
-        # assert self.observation_space.contains(self.obs)
         info = {
             "records": records
         }

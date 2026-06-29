@@ -7,3 +7,33 @@ earn_1000_money:
   init_commands: null
   evaluator: human
   difficulty: hard
+
+complete_spring_task_bundle:
+    id: 1
+    object: null
+    quantity: 1
+    tool: null
+    save: save_new
+    init_commands:
+      - 'receive_mail("canReadJunimoText")'
+      - 'spawn_junimo_note("1")'
+      - 'mark_bundle("13")'
+      - 'spawn_junimo_note("0")'
+    evaluator: human
+    difficulty: hard
+    instructions: >
+      Complete the Spring Crops bundle in the Community Center Pantry. The player has already
+      visited the Wizard and unlocked the Community Center bundle system. The Spring Foraging
+      bundle has also already been completed, so the Pantry is already unlocked.
+    
+go_to_sleep_in_bed:
+  id: 2
+  object: null
+  quantity: 1
+  tool: null
+  save: save_new
+  init_commands: null
+  evaluator: human
+  difficulty: easy
+  instructions: >
+    Go to bed and sleep.

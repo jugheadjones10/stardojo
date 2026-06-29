@@ -160,6 +160,126 @@ def test_create_completion_uses_openrouter_chat_parameters():
     ]
 
 
+class _ErrorPayloadResponse:
+    """OpenRouter can surface an upstream failure as an error object inside an HTTP 200."""
+
+    choices = None
+    error = {"message": "upstream timed out", "code": 504}
+
+
+class _ErrorPayloadCompletions:
+    def create(self, **kwargs):
+        return _ErrorPayloadResponse()
+
+
+class _NoChoicesResponse:
+    choices = []
+    error = None
+
+
+class _NoChoicesCompletions:
+    def create(self, **kwargs):
+        return _NoChoicesResponse()
+
+
+class _EmptyContentMessage:
+    content = None
+
+
+# Empty content with a non-"length" finish (e.g. content filter): hits the empty-content guard.
+class _EmptyContentChoice:
+    message = _EmptyContentMessage()
+    finish_reason = "content_filter"
+
+
+class _EmptyContentResponse:
+    choices = [_EmptyContentChoice()]
+    error = None
+    usage = _FakeUsage()
+    system_fingerprint = "fp_test"
+    model = "openai/gpt-5.5"
+
+
+class _EmptyContentCompletions:
+    def create(self, **kwargs):
+        return _EmptyContentResponse()
+
+
+# Truncated output: finish_reason == "length". Content may be empty OR a non-empty partial
+# (the dangerous case that used to slip through and fail at parse time with a SyntaxError).
+class _TruncatedPartialMessage:
+    content = "def clear():\n    waypoints = [(0,0), (1,0), ("  # cut off mid-list
+
+
+class _TruncatedChoice:
+    message = _TruncatedPartialMessage()
+    finish_reason = "length"
+
+
+class _TruncatedResponse:
+    choices = [_TruncatedChoice()]
+    error = None
+    usage = _FakeUsage()
+    system_fingerprint = "fp_test"
+    model = "openai/gpt-5.5"
+
+
+class _TruncatedCompletions:
+    def create(self, **kwargs):
+        return _TruncatedResponse()
+
+
+def _client_with_completions(completions):
+    chat = _FakeChat()
+    chat.completions = completions
+    client = _FakeClient()
+    client.chat = chat
+    return client
+
+
+def test_create_completion_raises_clear_error_on_openrouter_error_payload():
+    provider = OpenRouterProvider()
+    provider.client = _client_with_completions(_ErrorPayloadCompletions())
+    provider.llm_model = "openai/gpt-5.5"
+    provider.extra_headers = {}
+
+    with pytest.raises(RuntimeError, match="upstream timed out"):
+        provider.create_completion(messages=[{"role": "user", "content": "hi"}])
+
+
+def test_create_completion_raises_clear_error_when_no_choices():
+    provider = OpenRouterProvider()
+    provider.client = _client_with_completions(_NoChoicesCompletions())
+    provider.llm_model = "openai/gpt-5.5"
+    provider.extra_headers = {}
+
+    with pytest.raises(RuntimeError, match="no choices"):
+        provider.create_completion(messages=[{"role": "user", "content": "hi"}])
+
+
+def test_create_completion_raises_clear_error_on_empty_content():
+    provider = OpenRouterProvider()
+    provider.client = _client_with_completions(_EmptyContentCompletions())
+    provider.llm_model = "openai/gpt-5.5"
+    provider.extra_headers = {}
+
+    with pytest.raises(RuntimeError, match="empty content.*finish_reason='content_filter'"):
+        provider.create_completion(messages=[{"role": "user", "content": "hi"}])
+
+
+def test_create_completion_raises_truncation_error_on_partial_content():
+    # finish_reason == "length" with non-empty (partial) content is the real-world failure that
+    # previously slipped through and blew up at ast.parse with "'[' was never closed". It must be
+    # reported as a clear truncation error, not returned for parsing.
+    provider = OpenRouterProvider()
+    provider.client = _client_with_completions(_TruncatedCompletions())
+    provider.llm_model = "openai/gpt-5.5"
+    provider.extra_headers = {}
+
+    with pytest.raises(RuntimeError, match="truncated.*max_completion_tokens"):
+        provider.create_completion(messages=[{"role": "user", "content": "hi"}])
+
+
 def test_create_completion_requires_initialization():
     provider = OpenRouterProvider()
 
