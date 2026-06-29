@@ -32,6 +32,10 @@ TYPE_EXTRA_KEYS = {
         "crops", "buildings", "furniture",
         "farm_animals", "farm_pets", "farm_buildings", "exits",
     }),
+    "maximization": frozenset({
+        "crops", "buildings", "furniture",
+        "farm_animals", "farm_pets", "farm_buildings", "exits",
+    }),
     "exploration": frozenset({"exits", "buildings", "npcs"}),
     "social": frozenset({"npcs", "exits", "buildings"}),
     "crafting": frozenset({"buildings", "furniture", "shop_counters", "exits"}),

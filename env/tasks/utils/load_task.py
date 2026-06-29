@@ -7,6 +7,7 @@ import env.tasks.social as social
 import env.tasks.crafting as crafting
 import env.tasks.combat as combat
 import env.tasks.open as open_tasks
+import env.tasks.maximization as maximization
 from pathlib import Path
 here = Path(__file__).resolve()
 tasks_path = here.parent.parent
@@ -24,13 +25,14 @@ def load_task(type: str, id: int) -> base.TaskBase:
     task_key, task_value = list(task_dict.items())[id]
     llm_description = task_key
     object = task_value["object"]
-    quantity = task_value["quantity"]
+    quantity = task_value.get("quantity") if type == "maximization" else task_value["quantity"]
     tool = task_value["tool"]
     save = task_value["save"]
     evaluator = task_value["evaluator"]
     difficulty = task_value["difficulty"]
     init_commands = task_value["init_commands"]
     instructions = task_value.get("instructions")
+    max_days = task_value.get("max_days")
 
     task = None
     if type == "farming" or type == "farming_lite":
@@ -45,5 +47,7 @@ def load_task(type: str, id: int) -> base.TaskBase:
         task = combat.Combat(llm_description, object, quantity, tool, save, init_commands, evaluator, difficulty, instructions)
     elif type == "open":
         task = open_tasks.Open(llm_description, object, quantity, tool, save, init_commands, evaluator, difficulty, instructions)
+    elif type == "maximization":
+        task = maximization.Maximization(llm_description, object, quantity, tool, save, init_commands, evaluator, difficulty, instructions, max_days)
 
     return task

@@ -1,0 +1,26 @@
+eggmaxxing:
+  id: 0
+  object: Egg
+  max_days: 14
+  tool: null
+  save: save_new
+  init_commands:
+    - 'set_money(0)'
+    - 'set_date(1, "spring", 1)'
+    - 'set_time(600)'
+    - 'build("Coop", True, 64, 13)'
+    - 'build("Silo", True, 71, 13)'
+    - 'spawn_animal("White Chicken", "Hen1")'
+    - 'spawn_animal("White Chicken", "Hen2")'
+    - 'spawn_animal("Brown Chicken", "Hen3")'
+    - 'spawn_animal("Brown Chicken", "Hen4")'
+    - 'grow_animal()'
+    - 'add_item_by_name("Hay", 40)'
+  evaluator: eggmaxxing
+  difficulty: hard
+  instructions: >
+    Maximize total eggs collected over 14 in-game days. You start with one basic coop,
+    four mature chickens, one silo, 40 hay in your backpack, and 0g. Deposit the hay into
+    the silo in-game, care for the chickens, collect every egg, and sleep through the
+    14-day horizon. Score is the total number of eggs collected; every egg variant counts
+    as one egg.
